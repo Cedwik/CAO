@@ -66,6 +66,18 @@ essai('format de la ferme', () => {
   assert.ok(Math.min(...y) === 0 && Math.abs(Math.max(...y) - 1.2) < 0.002); assert.ok(o.pieces.every((p) => p.c.length === 3 && Math.max(...p.i) < p.p.length / 3));
   assert.equal(o.pieces.reduce((n, p) => n + p.i.length / 3, 0), f(fs.readFileSync(new URL('../docs/exemples/nain.txt', import.meta.url), 'utf8')).triangles);
 });
+essai('groupes articulés', () => {
+  const N = fs.readFileSync(new URL('../docs/exemples/nain.txt', import.meta.url), 'utf8'), w = {};
+  new Function('window', new TextDecoder().decode(exporter(moteur, N, 'js', { nom: 'nain', hauteur: 61.5 })))(w); const o = w.MODELES_CAO.nain;
+  pres(o.groupes.bras_d, [14.5, 33, 0]); pres(o.groupes.jambe_g, [-6.5, 17, 0]); // demi-tour : la droite passe en +X
+  assert.ok(o.pieces.some((p) => p.g === 'bras_d' && p.n.includes('hache'))); assert.ok(o.pieces.every((p) => !p.g || o.groupes[p.g]));
+  let t = T.renommer(N, 'hache', 'cognee'); assert.match(t, /"cognee"\]/); f(t);
+  t = T.supprimer(N, 'hache'); assert.ok(!/hache/.test(t)); f(t); assert.ok(!/socle_/.test(T.supprimer(T.supprimer(N, 'socle'), 'herbe')));
+  const L = Object.keys(f(N).pieces), g = f(T.ensemble(N, L, 2, 0)), r = f(T.ensemble(N, L, 0, 90)), a = f(N);
+  pres(g.max, a.max.map((v) => v * 2), 0.05); pres([r.max[1], r.min[1]], [a.max[0], a.min[0]], 0.05); pres(r.pieces.botte_d.max.slice(1), [a.pieces.botte_d.max[0], a.pieces.botte_d.max[2]], 0.05);
+  assert.match(T.ensemble(N, L, 2, 0), /pivot=\(-29,0,66\)/); assert.match(T.ensemble(N, L, 0, 90), /pivot=\(0,-14.5,33\)/);
+  t = T.fusionner(N, 'group("tete",["crane"],pivot=(0,0,40))')[0]; assert.equal((t.match(/group\("tete"/g) || []).length, 1); f(t);
+});
 essai('couleur', () => assert.match(T.colorer(B, 'a', [0, 0.5, 1]), /color\(0,\.5,1\) # fin/));
 essai('dupliquer, supprimer, renommer', () => {
   const [t, nom] = T.dupliquer(B, 'a', [25, 0, 0]); assert.equal(nom, 'a1'); pres(f(t).pieces.a1.min, [15, -10, 0]);

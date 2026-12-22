@@ -214,17 +214,22 @@ export function repeter(t, nom, n, d) {
 
 // Agrandit (k) ou tourne autour de Z (deg) toutes les pièces d'un coup
 export function ensemble(t, liste, k, deg) {
+  // une pièce construite à partir d'une autre (« botte_d = botte_g | scale(-1,1,1) ») grandit déjà avec elle
+  const reste = [], cite = (n) => liste.filter((x) => x !== n && new RegExp(`\\b${x}\\b(?!\\s*=)`).test(source(t, n).slice(n.length).replace(/"[^"]*"/g, '')));
   for (const n of liste) {
-    const src = source(t, n).slice(n.length);
-    if (liste.some((x) => x !== n && new RegExp(`\\b${x}\\b(?!\\s*=)`).test(src.replace(/"[^"]*"/g, '')))) throw new Error(`« ${n} » est construite à partir d'une autre pièce visible : l'ensemble ne peut pas être transformé d'un coup.`);
+    const c = cite(n); if (!c.length) { reste.push(n); continue; }
+    const ms = morceaux(source(t, n)), miroir = c.length === 1 && source(t, n).slice(ms[0].de, ms[0].a) === c[0] && !cite(c[0]).length && ms.slice(1).every((m) => RANGEMENT.has(m.op) || (m.op === 'scale' && (k || m.args.map((x) => x.txt).join() === '-1,1,1')));
+    if (!miroir) throw new Error(`« ${n} » est construite à partir d'une autre pièce visible : l'ensemble ne peut pas être transformé d'un coup.`);
+    if (deg && ms.some((m) => m.op === 'scale')) t = changer(t, n, (src) => { const m = morceaux(src).find((x) => x.op === 'scale'); return couper(src, m.de, m.a, `rot(0,0,${nb(-deg)}) | scale(-1,1,1) | rot(0,0,${nb(deg)})`); });
   }
-  for (const n of liste) t = changer(t, n, (src) => {
+  for (const n of reste) t = changer(t, n, (src) => {
     const ms = morceaux(src), m = ms[ms.length - 1], a = m.args.map((x) => +x.txt);
     if (k && m.op === 'scale' && a.length === 3 && a[0] === a[1] && a[1] === a[2]) { const v = nb(a[0] * k); return couper(src, ...(v === '1' ? [ms[ms.length - 2].a, m.a, ''] : [m.de, m.a, `scale(${v},${v},${v})`])); }
     if (deg && m.op === 'rot' && a.length === 3 && !a[0] && !a[1]) { const v = (a[2] + deg) % 360; return couper(src, ...(v ? [m.de, m.a, `rot(0,0,${nb(v)})`] : [ms[ms.length - 2].a, m.a, ''])); }
     return apres(src, m, k ? `scale(${nb(k)},${nb(k)},${nb(k)})` : `rot(0,0,${nb(deg)})`);
   });
-  return t;
+  const c = Math.cos(deg * Math.PI / 180), i = Math.sin(deg * Math.PI / 180); // les articulations suivent
+  return groupes(t, (g) => g.replace(/pivot\s*=\s*\(([-\d.]+),\s*([-\d.]+),\s*([-\d.]+)\)/, (_, x, y, z) => `pivot=(${(k ? [x * k, y * k, z * k] : [x * c - y * i, x * i + y * c, +z]).map(nb).join(',')})`));
 }
 
 // Dimensions modifiables, quand la forme de départ est écrite en nombres simples
@@ -264,6 +269,15 @@ export function dupliquer(t, nom, d) {
 }
 export function supprimer(t, nom) {
   for (const s of lire(t).filter((x) => x.nom === nom).reverse()) t = couper(t, s.de, t[s.a] === '\n' ? s.a + 1 : s.a, '');
+  return groupes(t, (g) => g.replace(new RegExp(`,\\s*"${nom}"|"${nom}"\\s*,?\\s*`), ''), nom);
+}
+// Les groupes articulés, group("bras",["manche","gant"],pivot=(x,y,z)), citent les pièces entre guillemets
+function groupes(t, f, nom) {
+  for (const s of lire(t).reverse()) {
+    const src = t.slice(s.de, s.a), m = /^group\(\s*"[^"]*"\s*,\s*\[/.exec(src); if (!m || (nom && !src.slice(m[0].length).includes(`"${nom}"`))) continue;
+    const neuf = m[0] + f(src.slice(m[0].length));
+    t = /\[\s*\]/.test(neuf) ? couper(t, s.de, t[s.a] === '\n' ? s.a + 1 : s.a, '') : couper(t, s.de, s.a, neuf);
+  }
   return t;
 }
 export function renommer(t, de, a) {
@@ -273,7 +287,7 @@ export function renommer(t, de, a) {
   const tetes = new Set(lire(t).filter((s) => s.nom === de).map((s) => s.de));
   parcourir(t, 0, (c, i) => { if (tetes.has(i) || (!/[\w.]/.test(t[i - 1] || ' ') && re.test(t.slice(i, i + de.length + 40)))) pos.push(i); return false; });
   for (const i of pos.reverse()) t = couper(t, i, i + de.length, a);
-  return t;
+  return groupes(t, (g) => g.replace(`"${de}"`, `"${a}"`), de);
 }
 
 // a | add(b) ou a | cut(b) ; b devient une forme cachée placée juste avant a
@@ -294,7 +308,7 @@ export function fusionner(t, reponse) {
   const r = (blocs.length ? blocs.join('\n') : reponse).replace(/\r/g, '');
   const bilan = { ajoutees: 0, changees: 0, supprimees: 0 };
   const ins = lire(r);
-  if (!ins.some((s) => s.nom || /^(del\b|units\s*\()/.test(r.slice(s.de, s.a)))) throw new Error('Aucune ligne « nom = forme » trouvée dans la réponse.');
+  if (!ins.some((s) => s.nom || /^(del\b|units\s*\(|group\s*\()/.test(r.slice(s.de, s.a)))) throw new Error('Aucune ligne « nom = forme » trouvée dans la réponse.');
   const vus = new Set();
   for (const s of ins) {
     const src = r.slice(s.de, s.a), del = /^del\b[\s("']*(\w+)[\s)"']*$/.exec(src);
@@ -302,6 +316,11 @@ export function fusionner(t, reponse) {
     if (/^units\s*\(/.test(src)) {
       const u = lire(t).find((x) => /^units\s*\(/.test(t.slice(x.de, x.a)));
       t = u ? couper(t, u.de, u.a, src) : src + '\n' + t; continue;
+    }
+    const g = /^group\(\s*"([^"]*)"/.exec(src);
+    if (g) { // un groupe du même nom est remplacé
+      const x = lire(t).find((y) => t.slice(y.de, y.a).replace(/\s/g, '').startsWith(`group("${g[1]}"`));
+      t = x ? couper(t, x.de, x.a, src) : ajouter(t, src); continue;
     }
     if (!s.nom) { if (!t.includes(src)) t = ajouter(t, src); continue; }
     if (!vus.has(s.nom) && trouver(t, s.nom)) { if (source(t, s.nom) !== src) { t = changer(t, s.nom, () => src); bilan.changees++; } } else { t = ajouter(t, src); bilan.ajoutees++; }

@@ -1,0 +1,68 @@
+// node tests/tests.mjs : retouches du texte, puis fabrication réelle avec le moteur
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import * as T from '../docs/texte.js';
+import { loadSculta } from '../docs/vendor/sculta/edge.js';
+import { fabriquer, exporter } from '../docs/fabrique.js';
+const moteur = await loadSculta(fs.readFileSync(new URL('../docs/vendor/sculta/sculta.wasm', import.meta.url)));
+const f = (t) => fabriquer(moteur, t);
+let n = 0;
+const essai = (nom, fn) => { try { fn(); n++; } catch (e) { console.error('ÉCHEC', nom, '\n', e); process.exitCode = 1; } };
+const pres = (a, b, tol = 0.02) => a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) < tol, `${a} != ${b}`));
+
+const B = '# note\na = box(20,20,10) | move(0,0,5) | color(1,0,0) # fin\nb = sphere(4)\n  | move(30,0,4)\n';
+essai('lecture', () => { assert.deepEqual(T.noms(B), ['a', 'b']); assert.equal(T.source(B, 'b'), 'b = sphere(4)\n  | move(30,0,4)'); });
+essai('déplacer', () => {
+  let t = T.deplacer(B, 'a', [3, 0, 0]); assert.match(t, /move\(3,0,5\) \| color\(1,0,0\) # fin/); pres(f(t).pieces.a.min, [-7, -10, 0]);
+  t = T.deplacer('a = box(2,2,2,at=(1,1,1))\n', 'a', [1, 0, 0]); pres(f(t).pieces.a.min, [1, 0, 0]);
+  assert.equal(T.deplacer('a = box(2,2,2) | move(1,0,0)', 'a', [-1, 0, 0]), 'a = box(2,2,2)');
+});
+essai('mesurer garde la base au sol', () => { const p = f(T.mesurer(B, 'a', 2, 30)).pieces.a; pres(p.min, [-10, -10, 0]); pres(p.max, [10, 10, 30]); });
+essai('tourner', () => {
+  let t = 'a = box(20,10,4) | move(50,0,2)\n';
+  t = T.tourner(t, 'a', 2, 90, [50, 0, 2]); pres(f(t).pieces.a.min, [45, -10, 0]);
+  t = T.tourner(t, 'a', 2, -90, [50, 0, 2]); assert.equal(t, 'a = box(20,10,4) | move(50,0,2)\n');
+  t = T.tourner('a = box(20,10,4,at=(50,0,2))\n', 'a', 2, 90, [50, 0, 2]); pres(f(t).pieces.a.min, [45, -10, 0]);
+});
+essai('arrondir', () => {
+  let t = T.arrondir(B, 'a', 'vertical', 3); assert.match(t, /box\(20,20,10\) \| bevel\(vertical,3,segs=4\) \| move/); f(t);
+  t = T.arrondir(t, 'a', 'vertical', 2); assert.equal(T.rayonArrondi(T.source(t, 'a'), 'vertical'), 2);
+  assert.equal(T.arrondir(t, 'a', 'vertical', 0), B);
+});
+essai('percer', () => {
+  let t = T.percer(B, 'a', [5, 5, 5], 'z', 2, 20); assert.match(t, /cut\(cyl\(2,20\),at=\[\(5,5,0\)\]\) \| move/);
+  const vol = (s) => { const x = moteur.createSession(); const v = x.eval(s, { unit: 'mm' }).parts.a.volume; x.free(); return v; };
+  assert.ok(Math.abs(vol(B) - vol(t) - Math.PI * 40) < 2);
+  t = T.percer(T.tourner(B, 'a', 2, 45, [0, 0, 5]), 'a', [0, 0, 5], 'x', 2, 60); f(t); assert.ok(vol(t) < 4000);
+});
+essai('couleur', () => assert.match(T.colorer(B, 'a', [0, 0.5, 1]), /color\(0,\.5,1\) # fin/));
+essai('dupliquer, supprimer, renommer', () => {
+  const [t, nom] = T.dupliquer(B, 'a', [25, 0, 0]); assert.equal(nom, 'a1'); pres(f(t).pieces.a1.min, [15, -10, 0]);
+  assert.deepEqual(T.noms(T.supprimer(t, 'a')), ['b', 'a1']);
+  assert.equal(T.renommer('r = 2\nx = box(r,r,r) | color(1,0,0)\n', 'r', 'cote'), 'cote = 2\nx = box(cote,cote,cote) | color(1,0,0)\n');
+  assert.throws(() => T.renommer(B, 'a', 'tête')); assert.throws(() => T.renommer(B, 'a', 'b'));
+});
+essai('combiner', () => {
+  const t = T.combiner('a = box(20,20,10) | move(0,0,5)\nb = cyl(4,30) | move(0,0,5)\n', 'a', 'b', 'cut');
+  assert.deepEqual(Object.keys(f(t).pieces), ['a']); assert.match(t, /cut\(_b\)/);
+});
+essai('réponse IA', () => {
+  const [t, r] = T.fusionner(B, 'Voici :\n```\na = box(5,5,5)\nc = cyl(1,2)\ndel b\n```\nVoilà.');
+  assert.deepEqual(r, { ajoutees: 1, changees: 1, supprimees: 1 }); assert.deepEqual(T.noms(t), ['a', 'c']); f(t);
+  assert.equal(T.fusionner(B, 'units("m")')[0].split('\n')[0], 'units("m")');
+  assert.throws(() => T.fusionner(B, 'Bonjour, voici une réponse'));
+});
+essai('chaînes et commentaires', () => {
+  const t = 'a = text3d("a | b # c",height=5,depth=1) | color(1,0,0)\n'; assert.equal(T.morceaux(T.source(t, 'a')).length, 2);
+  assert.match(T.renommer(t, 'a', 'z'), /^z = text3d\("a \| b # c"/);
+});
+essai('refus propres', () => { assert.throws(() => f('a = bxo(1)'), /unknown/); assert.throws(() => f('x'.repeat(100001)), /trop long/); });
+for (const e of fs.readdirSync(new URL('../docs/exemples/', import.meta.url))) essai('exemple ' + e, () => {
+  const t = fs.readFileSync(new URL('../docs/exemples/' + e, import.meta.url), 'utf8'), r = f(t);
+  assert.ok(!/OUVERT/.test(r.resume)); assert.ok(Math.abs(r.min[2]) < 1e-6);
+  for (const x of ['glb', 'stl', 'step', '3mf']) assert.ok(exporter(moteur, t, x).length > 500, x);
+  if (r.unite === 'm') assert.ok(r.max.every((v, i) => i === 2 || (v <= 0.5 && r.min[i] >= -0.5)) && r.triangles < 5000, 'case Learn I/O');
+  for (const p of Object.keys(r.pieces)) f(T.deplacer(t, p, [1, 0, 0]));
+});
+essai('guide : exemple valable', () => f(fs.readFileSync(new URL('../docs/ia.txt', import.meta.url), 'utf8').split('Ex:\n')[1]));
+console.log(`${n} essais réussis`);

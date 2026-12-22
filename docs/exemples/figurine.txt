@@ -1,0 +1,10 @@
+# Petit robot, 60 mm, a imprimer
+socle = cyl(17,3,segs=64,at=(0,0,1.5)) | bevel(top_rim,.8,segs=3) | color(.2,.22,.25)
+jambes = box(7,9,12,at=(5.5,0,8.5)) | bevel(all,1.5,segs=3) | mirror(x) | color(.55,.58,.6)
+corps = box(24,16,20,at=(0,0,23)) | bevel(all,4,segs=5) | color(.93,.62,.16)
+bras = tube(bezier([(11,0,28),(19,0,28),(19,-3,20),(17,-9,17)]),r=2.6) | add(sphere(3.8,at=(17,-10,17))) | mirror(x) | color(.55,.58,.6)
+cou = cyl(4,6,at=(0,0,34)) | color(.2,.22,.25)
+tete = box(22,18,16,at=(0,0,43)) | bevel(all,5,segs=6) | color(.93,.62,.16)
+visage = box(16,4,9,at=(0,-8,43)) | bevel(all,1.8,segs=4) | color(.12,.14,.17)
+yeux = sphere(2.2,at=(4,-9.4,43.5)) | mirror(x) | color(.4,.95,.9)
+antenne = cyl(1.2,8,at=(0,0,54)) | add(sphere(2.6,at=(0,0,58.5))) | color(.85,.25,.2)

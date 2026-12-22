@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self'; img-src 'self' data:; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="description" content="Dessin 3D par texte, à la souris ou au doigt, seul ou avec une IA.">
+<title>CAO : dessin 3D avec une IA</title>
+<link rel="icon" href="icone.svg" type="image/svg+xml">
+<link rel="help" type="text/plain" href="ia.txt" title="Guide pour IA">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<section id="vue" aria-label="Vue 3D">
+  <div class="outils">
+    <button id="annuler" aria-label="Annuler" title="Annuler"><svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
+    <button id="retablir" aria-label="Rétablir" title="Rétablir"><svg viewBox="0 0 24 24"><path d="m15 14 5-5-5-5M20 9H10a6 6 0 0 0 0 12h3"/></svg></button>
+    <button id="cadrer" aria-label="Recadrer la vue" title="Recadrer la vue"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
+  </div>
+  <div id="consigne" hidden><span></span><button id="finMode">Terminer</button></div>
+  <p id="etat" role="status">Chargement du moteur…</p>
+  <button id="pastille" hidden><i></i><span></span></button>
+</section>
+
+<section id="panneau" aria-label="Outils">
+  <div class="onglets" role="tablist">
+    <button role="tab" data-o="dessiner">Dessiner</button>
+    <button role="tab" data-o="piece">Pièce</button>
+    <button role="tab" data-o="texte">Texte</button>
+    <button role="tab" data-o="ia">IA</button>
+    <button role="tab" data-o="fichiers">Fichiers</button>
+  </div>
+  <div class="contenu">
+
+  <div class="page" id="p-dessiner" role="tabpanel">
+    <h2>Poser une forme</h2>
+    <div class="formes" id="formes"></div>
+    <h2>Dessiner un contour</h2>
+    <button id="tracer" class="large">Tracer sur le tapis</button>
+    <p class="aide">Suivez le contour avec le doigt ou la souris : il devient une pièce épaisse, réglable ensuite.</p>
+    <label class="ligne">Déplacements par pas de <select id="pas"></select></label>
+    <p class="aide">Touchez une pièce pour la choisir, puis faites-la glisser. Ailleurs, un doigt tourne la vue, deux doigts zooment.</p>
+  </div>
+
+  <div class="page" id="p-piece" role="tabpanel">
+    <h2>Pièces</h2>
+    <ul class="liste" id="pieces"></ul>
+    <p class="aide" id="rien">Touchez une pièce dans la vue ou dans la liste pour la régler.</p>
+    <div id="reglages" hidden>
+      <label class="ligne">Nom <input id="nom" autocapitalize="off" autocomplete="off" spellcheck="false" maxlength="40"></label>
+      <h2>Dimensions</h2>
+      <div class="trio" id="dims"></div>
+      <h2>Position <small>centre X, centre Y, dessous Z</small></h2>
+      <div class="trio" id="pos"></div>
+      <button id="poser">Poser au sol</button>
+      <h2>Tourner</h2>
+      <div class="rang"><label class="ligne">Angle <input id="angle" type="number" inputmode="decimal" value="90" step="any"></label>
+        <button data-axe="0">Autour de X</button><button data-axe="1">Autour de Y</button><button data-axe="2">Autour de Z</button></div>
+      <h2>Arrondir <small>rayon, 0 pour enlever</small></h2>
+      <div class="trio" id="bords"></div>
+      <h2>Percer</h2>
+      <div class="rang"><label class="ligne">Diamètre <input id="diam" type="number" inputmode="decimal" min="0" step="any"></label><button id="percer">Toucher l'endroit à percer</button></div>
+      <h2>Avec une autre pièce</h2>
+      <div class="rang"><select id="autre" aria-label="Autre pièce"></select><button id="souder">Souder</button><button id="creuser">Creuser avec</button></div>
+      <h2>Couleur</h2>
+      <input id="couleur" type="color" aria-label="Couleur de la pièce">
+      <div class="rang fin"><button id="dupliquer">Dupliquer</button><button id="supprimer" class="danger">Supprimer</button></div>
+    </div>
+  </div>
+
+  <div class="page" id="p-texte" role="tabpanel">
+    <h2><label for="texte">Le texte de la pièce</label></h2>
+    <textarea id="texte" class="code" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" maxlength="100000"></textarea>
+    <p class="aide">La vue suit ce texte pendant que vous écrivez. Une ligne par pièce ; tout le langage tient dans <a href="ia.txt" target="_blank" rel="noopener">le guide</a>.</p>
+  </div>
+
+  <div class="page" id="p-ia" role="tabpanel">
+    <h2><label for="demande">1. Votre demande</label></h2>
+    <textarea id="demande" rows="3" maxlength="4000" placeholder="Ajoute un casque au robot"></textarea>
+    <label class="ligne case"><input type="checkbox" id="avecGuide" checked> Joindre le guide (au premier message seulement)</label>
+    <button id="copier" class="large fort">Copier pour l'IA</button>
+    <p class="aide" id="poids"></p>
+    <h2><label for="reponse">2. Sa réponse</label></h2>
+    <textarea id="reponse" class="code" rows="5" spellcheck="false" autocapitalize="off" maxlength="100000" placeholder="Collez ici la réponse entière"></textarea>
+    <button id="appliquer" class="large fort">Appliquer la réponse</button>
+    <p class="aide">L'IA ne renvoie que les lignes changées. Le reste de la pièce ne bouge pas.</p>
+  </div>
+
+  <div class="page" id="p-fichiers" role="tabpanel">
+    <h2>Commencer</h2>
+    <div class="rang"><button id="neufMm">Pièce vide en mm</button><button id="neufM">Objet Learn I/O</button></div>
+    <h2>Exemples</h2>
+    <ul class="liste" id="exemples"></ul>
+    <h2>Mes pièces <small>gardées dans ce navigateur</small></h2>
+    <div class="rang"><input id="nomFichier" aria-label="Nom de la pièce" placeholder="Nom de la pièce" maxlength="60"><button id="garder">Garder</button></div>
+    <ul class="liste" id="gardees"></ul>
+    <h2>Télécharger</h2>
+    <div class="rang" id="exports">
+      <button data-f="stl">STL <small>impression 3D</small></button><button data-f="3mf">3MF <small>avec couleurs</small></button>
+      <button data-f="glb">GLB <small>Learn I/O, jeux</small></button><button data-f="step">STEP <small>autres CAO</small></button>
+      <button data-f="png">PNG <small>image</small></button><button data-f="txt">Texte</button>
+    </div>
+    <h2>Ouvrir un texte</h2>
+    <input type="file" id="ouvrir" accept=".txt,text/plain" aria-label="Ouvrir un fichier texte">
+  </div>
+  </div>
+</section>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+# Cellule sur pied pour Learn I/O, faisceau a 0,70 m
+units("m")
+pied = box(.16,.16,.02,at=(0,-.42,.01)) | cut(cyl(.008,.1),at=[(.055,-.475,0),(-.055,-.475,0),(.055,-.365,0),(-.055,-.365,0)]) | color(.25,.27,.3)
+mat = box(.04,.04,.74,at=(0,-.42,.39)) | bevel(vertical,.006,segs=2) | color(.72,.75,.78)
+boitier = box(.07,.05,.12,at=(0,-.375,.7)) | bevel(all,.01,segs=3) | color(.95,.72,.1)
+lentille = cyl(.018,.012,axis=y,at=(0,-.348,.7)) | color(.6,.05,.08)
+voyant = sphere(.009,segs=12,at=(0,-.375,.76)) | color(.2,.9,.35)
+cable = tube(bezier([(.02,-.375,.645),(.03,-.375,.5),(.028,-.4,.45),(.026,-.42,.3),(.026,-.42,.03)]),r=.006) | color(.1,.1,.12)

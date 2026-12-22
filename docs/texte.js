@@ -1,0 +1,250 @@
+// Lecture et retouche du texte d'une pièce. La souris et l'IA modifient ce même texte.
+// On retouche seulement les morceaux concernés : commentaires et mise en page restent intacts.
+
+const RANGEMENT = new Set(['color', 'mat', 'material', 'smooth', 'flat', 'group', 'pivot']); // sans effet sur la forme
+const PLACEMENT = new Set(['move', 'translate', 'rot', 'rotate']);
+const NOMBRE = /^-?(\d+\.?\d*|\.\d+)$/;
+
+export const nb = (v) => { const s = String(+(+v).toFixed(4)); return s === '-0' ? '0' : s.replace(/^(-?)0\./, '$1.'); };
+
+// Parcourt le texte hors chaînes et commentaires ; f(caractère, position, profondeur) ; true pour arrêter.
+function parcourir(t, de, f) {
+  let prof = 0, guil = '';
+  for (let i = de; i < t.length; i++) {
+    const c = t[i];
+    if (guil) { if (c === '\\') i++; else if (c === guil) guil = ''; continue; }
+    if (c === '"' || c === "'") { guil = c; continue; }
+    if (c === '#') { while (i + 1 < t.length && t[i + 1] !== '\n') i++; continue; }
+    if (c === ')' || c === ']' || c === '}') prof--;
+    if (f(c, i, prof)) return i;
+    if (c === '(' || c === '[' || c === '{') prof++;
+  }
+  return t.length;
+}
+
+// Découpe en instructions : { nom, de, a } (nom = null pour units(...), del(...), etc.)
+export function lire(t) {
+  const out = [];
+  let i = 0;
+  while (i < t.length) {
+    if (/\s/.test(t[i])) { i++; continue; }
+    if (t[i] === '#') { while (i < t.length && t[i] !== '\n') i++; continue; }
+    const fin = parcourir(t, i, (c, k, prof) => c === '\n' && prof <= 0 && !/^(\s*(#[^\n]*)?\n)*\s*\|/.test(t.slice(k + 1)));
+    let a = fin;
+    while (a > i && /\s/.test(t[a - 1])) a--;
+    const m = /^([A-Za-z_]\w*)\s*=(?!=)/.exec(t.slice(i, a));
+    out.push({ nom: m ? m[1] : null, de: i, a });
+    i = Math.max(fin, i + 1);
+  }
+  return out;
+}
+
+const trouver = (t, nom) => lire(t).filter((s) => s.nom === nom).pop();
+export const source = (t, nom) => { const s = trouver(t, nom); return s ? t.slice(s.de, s.a) : ''; };
+
+// Morceaux séparés par « | » : [{ op, de, a, args:[{de,a,txt}] }]
+export function morceaux(src) {
+  const out = [], bords = [src.indexOf('=') + 1];
+  parcourir(src, bords[0], (c, i, prof) => { if (c === '|' && prof === 0) bords.push(i + 1); return false; });
+  bords.forEach((de, k) => {
+    let a = k + 1 < bords.length ? bords[k + 1] - 1 : src.length;
+    while (de < a && /\s/.test(src[de])) de++;
+    // un commentaire en fin de morceau n'en fait pas partie
+    let vrai = de;
+    parcourir(src.slice(0, a), de, (c, i) => { if (!/\s/.test(c)) vrai = i + 1; return false; });
+    const guil = /["']\s*\)?\s*$/.test(src.slice(de, a)) ? a : vrai;
+    a = Math.max(vrai, Math.min(guil, a));
+    while (a > de && /\s/.test(src[a - 1])) a--;
+    const m = /^([A-Za-z_]\w*)\s*\(/.exec(src.slice(de, a));
+    const args = [];
+    if (m) {
+      const p0 = de + m[0].length, virg = [p0];
+      const f = parcourir(src, p0, (c, i, prof) => { if (c === ',' && prof === 0) virg.push(i + 1); return prof < 0; });
+      if (f > p0) virg.forEach((d, j) => {
+        let e = j + 1 < virg.length ? virg[j + 1] - 1 : f;
+        while (d < e && /\s/.test(src[d])) d++;
+        while (e > d && /\s/.test(src[e - 1])) e--;
+        args.push({ de: d, a: e, txt: src.slice(d, e) });
+      });
+    }
+    out.push({ op: m ? m[1] : null, de, a, args });
+  });
+  return out;
+}
+
+const couper = (s, de, a, par) => s.slice(0, de) + par + s.slice(a);
+function changer(t, nom, f) {
+  const s = trouver(t, nom);
+  if (!s) throw new Error(`Pièce « ${nom} » introuvable dans le texte.`);
+  return couper(t, s.de, s.a, f(t.slice(s.de, s.a)));
+}
+const sepDe = (src) => (/\n(\s*)\|/.exec(src) ? '\n' + /\n(\s*)\|/.exec(src)[1] + '| ' : ' | ');
+const apres = (src, m, op) => couper(src, m.a, m.a, sepDe(src) + op);
+
+// Indice du dernier morceau qui façonne la pièce (avant déplacements, rotations et couleur)
+function finForme(ms) { let i = ms.length - 1; while (i > 0 && (RANGEMENT.has(ms[i].op) || PLACEMENT.has(ms[i].op))) i--; return i; }
+// Le déplacement final, s'il est écrit en nombres simples
+function deplacementFinal(ms) {
+  let i = ms.length - 1;
+  while (i > 0 && RANGEMENT.has(ms[i].op)) i--;
+  const m = ms[i];
+  return i > 0 && m.op === 'move' && m.args.length === 3 && m.args.every((x) => NOMBRE.test(x.txt)) ? { i, m, v: m.args.map((x) => +x.txt) } : null;
+}
+
+export function deplacer(t, nom, d) {
+  if (d.every((v) => Math.abs(v) < 1e-6)) return t;
+  return changer(t, nom, (src) => {
+    const ms = morceaux(src), f = deplacementFinal(ms);
+    if (!f) return apres(src, ms[ms.length - 1], `move(${d.map(nb).join(',')})`);
+    const v = f.v.map((x, i) => x + d[i]);
+    if (v.every((x) => Math.abs(x) < 1e-6)) return couper(src, ms[f.i - 1].a, f.m.a, '');
+    return couper(src, f.m.de, f.m.a, `move(${v.map(nb).join(',')})`);
+  });
+}
+
+// Tourne autour du centre c de la pièce ; axe 0, 1 ou 2
+export function tourner(t, nom, axe, deg, c) {
+  const r = [0, 0, 0]; r[axe] = deg;
+  return changer(t, nom, (src) => {
+    const ms = morceaux(src), f = deplacementFinal(ms);
+    if (f && f.v.every((v, i) => Math.abs(v - c[i]) < 1e-3)) {
+      const av = ms[f.i - 1];
+      if (av.op === 'rot' && av.args.length === 3 && av.args.every((x, i) => (i === axe ? NOMBRE.test(x.txt) : +x.txt === 0))) {
+        const total = (+av.args[axe].txt + deg) % 360; r[axe] = total;
+        return total ? couper(src, av.de, av.a, `rot(${r.map(nb).join(',')})`) : couper(src, ms[f.i - 2].a, av.a, '');
+      }
+      return apres(src, av, `rot(${r.map(nb).join(',')})`);
+    }
+    const sep = sepDe(src);
+    const ops = [`rot(${r.map(nb).join(',')})`];
+    if (c.some((v) => Math.abs(v) > 1e-3)) { ops.unshift(`move(${c.map((v) => nb(-v)).join(',')})`); ops.push(`move(${c.map(nb).join(',')})`); }
+    return apres(src, ms[ms.length - 1], ops.join(sep));
+  });
+}
+
+export function colorer(t, nom, rgb) {
+  const op = `color(${rgb.map((v) => nb(Math.round(v * 100) / 100)).join(',')})`;
+  return changer(t, nom, (src) => {
+    const ms = morceaux(src), m = ms.slice(1).filter((x) => x.op === 'color').pop();
+    return m ? couper(src, m.de, m.a, op) : apres(src, ms[ms.length - 1], op);
+  });
+}
+
+export function arrondir(t, nom, bords, r) {
+  return changer(t, nom, (src) => {
+    const ms = morceaux(src);
+    const i = ms.findIndex((x, k) => k > 0 && x.op === 'bevel' && x.args[0] && x.args[0].txt.replace(/["']/g, '') === bords);
+    const op = `bevel(${bords},${nb(r)},segs=4)`;
+    if (i > 0) return r > 0 ? couper(src, ms[i].de, ms[i].a, op) : couper(src, ms[i - 1].a, ms[i].a, '');
+    return r > 0 ? apres(src, ms[finForme(ms)], op) : src;
+  });
+}
+export function rayonArrondi(src, bords) {
+  const m = morceaux(src).slice(1).find((x) => x.op === 'bevel' && x.args[0] && x.args[0].txt.replace(/["']/g, '') === bords);
+  return m && m.args[1] && NOMBRE.test(m.args[1].txt) ? +m.args[1].txt : 0;
+}
+
+// Trou traversant ; p = point touché, axe = x, y ou z, long = longueur du foret
+export function percer(t, nom, p, axe, r, long) {
+  return changer(t, nom, (src) => {
+    const ms = morceaux(src), f = deplacementFinal(ms), k = finForme(ms);
+    const local = f && f.i === k + 1; // seulement déplacée : on perce avant le déplacement, pour que le trou suive
+    const q = local ? p.map((v, i) => v - f.v[i]) : p;
+    return apres(src, local ? ms[k] : ms[ms.length - 1], `cut(cyl(${nb(r)},${nb(long)}${axe === 'z' ? '' : ',axis=' + axe}),at=[(${q.map(nb).join(',')})])`);
+  });
+}
+
+// Dimensions modifiables, quand la forme de départ est écrite en nombres simples
+const MESURES = {
+  box: ['Largeur X', 'Profondeur Y', 'Hauteur Z'], cyl: ['Rayon', 'Hauteur'], cone: ['Rayon bas', 'Rayon haut', 'Hauteur'],
+  sphere: ['Rayon'], torus: ['Grand rayon', 'Épaisseur'], pipe: ['Rayon ext.', 'Rayon int.', 'Hauteur'],
+};
+const HAUTEUR = { box: [2, 0.5], cyl: [1, 0.5], cone: [2, 0.5], sphere: [0, 1], torus: [1, 1], pipe: [2, 0.5] };
+export function mesures(src) {
+  const m = morceaux(src)[0];
+  if (m.op === 'extrude2d' && m.args.length > 2 && m.args[1].txt === '0' && NOMBRE.test(m.args[2].txt)) return [{ nom: 'Hauteur', val: +m.args[2].txt, k: 2 }];
+  const noms = MESURES[m.op];
+  if (!noms || m.args.length < noms.length || !noms.every((_, k) => NOMBRE.test(m.args[k].txt))) return [];
+  return noms.map((nom, k) => ({ nom, val: +m.args[k].txt, k }));
+}
+export function mesurer(t, nom, k, val) {
+  let dz = 0;
+  t = changer(t, nom, (src) => {
+    const ms = morceaux(src), m = ms[0], h = HAUTEUR[m.op];
+    if (h && h[0] === k && !ms.some((x) => x.op === 'rot')) dz = (val - +m.args[k].txt) * h[1]; // la base reste à la même hauteur
+    return couper(src, m.args[k].de, m.args[k].a, nb(val));
+  });
+  return deplacer(t, nom, [0, 0, dz]);
+}
+
+export const noms = (t) => lire(t).map((s) => s.nom).filter(Boolean);
+export function nomLibre(t, base) {
+  const pris = new Set(noms(t)), b = base.replace(/\d+$/, '');
+  let i = 1; while (pris.has(b + i)) i++;
+  return b + i;
+}
+export const ajouter = (t, ligne) => (t.trim() ? t.replace(/\s*$/, '\n') : '') + ligne + '\n';
+export function dupliquer(t, nom, d) {
+  const n = nomLibre(t, nom);
+  t = ajouter(t, source(t, nom).replace(/^\w+/, n));
+  return [deplacer(t, n, d), n];
+}
+export function supprimer(t, nom) {
+  for (const s of lire(t).filter((x) => x.nom === nom).reverse()) t = couper(t, s.de, t[s.a] === '\n' ? s.a + 1 : s.a, '');
+  return t;
+}
+export function renommer(t, de, a) {
+  if (!/^[A-Za-z_]\w*$/.test(a)) throw new Error('Nom : lettres sans accent, chiffres et _ seulement.');
+  if (noms(t).includes(a)) throw new Error(`Le nom « ${a} » est déjà pris.`);
+  const pos = [], re = new RegExp(`^${de}\\b(?!\\s*=[^=])`);
+  const tetes = new Set(lire(t).filter((s) => s.nom === de).map((s) => s.de));
+  parcourir(t, 0, (c, i) => { if (tetes.has(i) || (!/[\w.]/.test(t[i - 1] || ' ') && re.test(t.slice(i, i + de.length + 40)))) pos.push(i); return false; });
+  for (const i of pos.reverse()) t = couper(t, i, i + de.length, a);
+  return t;
+}
+
+// a | add(b) ou a | cut(b) ; b devient une forme cachée placée juste avant a
+export function combiner(t, a, b, op) {
+  let cache = '_' + b, i = 2;
+  while (noms(t).includes(cache)) cache = '_' + b + i++;
+  t = renommer(t, b, cache);
+  const ligne = source(t, cache);
+  t = supprimer(t, cache);
+  const s = trouver(t, a);
+  t = couper(t, s.de, s.de, ligne + '\n');
+  return changer(t, a, (src) => { const ms = morceaux(src); return apres(src, ms[ms.length - 1], `${op}(${cache})`); });
+}
+
+// Réponse d'une IA : bloc de code éventuel, lignes nouvelles ou changées, « del nom » pour supprimer
+export function fusionner(t, reponse) {
+  const blocs = [...reponse.matchAll(/```[^\n]*\n([\s\S]*?)```/g)].map((m) => m[1]);
+  const r = (blocs.length ? blocs.join('\n') : reponse).replace(/\r/g, '');
+  const bilan = { ajoutees: 0, changees: 0, supprimees: 0 };
+  const ins = lire(r);
+  if (!ins.some((s) => s.nom || /^(del\b|units\s*\()/.test(r.slice(s.de, s.a)))) throw new Error('Aucune ligne « nom = forme » trouvée dans la réponse.');
+  const vus = new Set();
+  for (const s of ins) {
+    const src = r.slice(s.de, s.a), del = /^del\b[\s("']*(\w+)[\s)"']*$/.exec(src);
+    if (del) { if (noms(t).includes(del[1])) { t = supprimer(t, del[1]); bilan.supprimees++; } continue; }
+    if (/^units\s*\(/.test(src)) {
+      const u = lire(t).find((x) => /^units\s*\(/.test(t.slice(x.de, x.a)));
+      t = u ? couper(t, u.de, u.a, src) : src + '\n' + t; continue;
+    }
+    if (!s.nom) { if (!t.includes(src)) t = ajouter(t, src); continue; }
+    if (!vus.has(s.nom) && trouver(t, s.nom)) { if (source(t, s.nom) !== src) { t = changer(t, s.nom, () => src); bilan.changees++; } } else { t = ajouter(t, src); bilan.ajoutees++; }
+    vus.add(s.nom);
+  }
+  return [t, bilan];
+}
+
+// Simplifie un tracé au doigt (Douglas-Peucker)
+export function simplifier(pts, tol) {
+  if (pts.length < 3) return pts;
+  const [a, b] = [pts[0], pts[pts.length - 1]], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  let k = 0, max = 0;
+  pts.forEach((p, i) => {
+    const d = L ? Math.abs((b[0] - a[0]) * (a[1] - p[1]) - (a[0] - p[0]) * (b[1] - a[1])) / L : Math.hypot(p[0] - a[0], p[1] - a[1]);
+    if (d > max) { max = d; k = i; }
+  });
+  return max <= tol ? [a, b] : [...simplifier(pts.slice(0, k + 1), tol).slice(0, -1), ...simplifier(pts.slice(k), tol)];
+}

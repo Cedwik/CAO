@@ -1,0 +1,11 @@
+# Operateur pour Learn I/O, 1,75 m
+units("m")
+bottes = box(.11,.27,.1,at=(.1,-.04,.05)) | bevel(all,.03,segs=3) | mirror(x) | color(.15,.15,.17)
+jambes = cone(.075,.095,.78,at=(.1,0,.47)) | mirror(x) | add(box(.36,.22,.16,at=(0,0,.88)) | bevel(all,.06,segs=3)) | color(.16,.24,.4)
+gilet = loft([(.9,[(-.17,-.11),(.17,-.11),(.17,.11),(-.17,.11)]),(1.42,[(-.22,-.12),(.22,-.12),(.22,.12),(-.22,.12)])]) | bevel(all,.045,segs=4) | color(.98,.5,.1)
+bandes = box(.405,.245,.045,at=(0,0,1.08)) | bevel(vertical,.045,segs=4) | color(.93,.93,.85)
+bras = tube([(.23,0,1.37),(.3,0,1.12),(.27,-.12,.9)],r=.05) | mirror(x) | color(.16,.24,.4)
+mains = sphere(.055,segs=16,at=(.27,-.13,.87)) | mirror(x) | color(.87,.66,.52)
+tete = cyl(.05,.12,at=(0,0,1.45)) | add(sphere(.105,segs=24) | scale(.92,1,1.18) | move(0,0,1.58)) | color(.87,.66,.52)
+yeux = sphere(.013,segs=10,at=(.036,-.1,1.59)) | mirror(x) | color(.1,.1,.12)
+casque = sphere(.125,segs=24,at=(0,0,1.62)) | bisect((0,0,-1),-1.62) | add(cyl(.15,.015,at=(0,-.02,1.627))) | color(.98,.8,.1)

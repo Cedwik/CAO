@@ -378,7 +378,19 @@ export function guidePour(guide, sujet, modele = '') {
     const oui = SUJETS[k].test(sujet) || (k === 'FIGURINE' && SUJETS.MOBILE.test(sujet)); if (oui) pris.push(k); return oui;
   }).join('\n');
   if (!modele || !pris.includes('FIGURINE')) return [texte, pris];
-  return [texte + '\nSTYLE LOW-POLY OBLIGATOIRE: imite la richesse du MODELE ci-dessous (25 pieces ou plus). Corps et barbe en loft, pas en box. Bras en tube plies, decolles du corps. Tete grosse (1/4 de la hauteur), corps trapu. Tout objet tenu passe dans la main. Accessoires: ceinture, boucle, sac, outil. cyl segs=7, spheres = icosphere(r,subdiv=1). Invente un AUTRE personnage, ne recopie pas le modele.\nMODELE (nain):\n' + modele.trim(), [...pris, 'MODELE']];
+  return [texte + `
+STYLE OBLIGATOIRE: low-poly TRES DETAILLE, meme richesse que le MODELE ci-dessous. Ecris 75 a 95 pieces en UNE reponse, sans t'arreter avant la fin, zone par zone, chaque zone precedee d'un commentaire:
+# DECOR (12+): socle, terre ou dalles, herbe, cailloux, fleurs, 2 objets et 1 petit animal ou accessoire du metier
+# JAMBES (12+): semelles, bottes, revers, lacets ou boucles, cuisses, genoux
+# CORPS (16+): torse et bassin en loft a 8 points, bandes ou bords contrastes, ceinture, boucle, poche ou sacoche, objets accroches, dos (cape, sac)
+# BRAS (12+): manches en tube plie decollees du corps, bandes, revers, coudes, mains, doigts de la main qui tient l'objet
+# TETE (18+): crane, oreilles, nez, joues, blancs des yeux, pupilles, reflets, sourcils, bouche, cheveux, barbe ou meches, coiffe en 4 pieces ou plus avec ornements
+# OBJET (6+): arme ou outil en plusieurs matieres, tenu DANS la main
+puis les group() comme dans le modele.
+Regles: tete 1/4 de la hauteur. Visage degage: la coiffe reste au-dessus des sourcils; yeux, nez, bouche DEVANT le crane (y plus petit). Chaque piece touche une autre. 8 couleurs ou plus, detail clair sur fond sombre. add() et cut() contiennent toujours une forme. cyl segs=7, spheres = icosphere(r,subdiv=1).
+Garde les proportions et la methode du modele, mais invente un AUTRE personnage: tenue, couleurs, coiffe, objets et decor adaptes a la demande.
+MODELE (fermier, 87 pieces):
+` + modele.trim(), [...pris, 'MODELE']];
 }
 
 // Met de côté ce qui bloque le moteur, sans décaler les lignes : l'opération fautive si on la repère, sinon la pièce entière.

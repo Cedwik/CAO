@@ -257,11 +257,11 @@ const reprendreFrappe = () => { if (attente) { clearTimeout(attente); attente = 
 $('texte').oninput = () => { clearTimeout(attente); attente = setTimeout(reprendreFrappe, 450); };
 
 // --- IA ---
-let modeleNain = '';
-fetch('exemples/nain.txt').then((r) => (r.ok ? r.text() : '')).then((g) => { modeleNain = g; poids(); }).catch(() => {});
+let modelePerso = '';
+fetch('exemples/fermier-fourche.txt').then((r) => (r.ok ? r.text() : '')).then((g) => { modelePerso = g; poids(); }).catch(() => {});
 $('style').checked = stock.lire('style', true) !== false;
 $('style').onchange = () => { stock.ecrire('style', $('style').checked); poids(); };
-const faireGuide = () => T.guidePour(guide, demande() + '\n' + texte, $('style').checked ? modeleNain : '');
+const faireGuide = () => T.guidePour(guide, demande() + '\n' + texte, $('style').checked ? modelePerso : '');
 let guide = '', connu = null; // connu : le texte que l'IA de la conversation en cours a déjà lu
 fetch('ia.txt').then((r) => (r.ok ? r.text() : '')).then((g) => { guide = g.trim(); poids(); }).catch(() => {});
 const demande = () => $('demande').value.trim() || (erreur ? 'corrige' : 'propose une piece');
@@ -278,7 +278,7 @@ function messageIA() {
 }
 const poids = () => {
   const [m, neuve, joint] = messageIA(), n = Math.max(10, Math.round(m.length / 25) * 10).toLocaleString('fr-BE');
-  $('poids').textContent = `Message d'environ ${n} tokens` + (neuve ? `, guide compris${joint.length ? ' avec : ' + joint.map((x) => ({ FIGURINE: 'figurines', MOBILE: 'parties mobiles', MODELE: 'le nain comme modèle' }[x] || 'Learn I/O')).join(', ') : ''}.` : ", à coller dans la même conversation.");
+  $('poids').textContent = `Message d'environ ${n} tokens` + (neuve ? `, guide compris${joint.length ? ' avec : ' + joint.map((x) => ({ FIGURINE: 'figurines', MOBILE: 'parties mobiles', MODELE: 'le fermier comme modèle' }[x] || 'Learn I/O')).join(', ') : ''}.` : ", à coller dans la même conversation.");
 };
 $('demande').oninput = $('nouvelle').onchange = poids;
 $('copier').onclick = async () => {

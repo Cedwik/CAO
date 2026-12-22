@@ -122,6 +122,11 @@ essai('erreurs en français', () => {
   assert.match(m('a = b | move(1,0,0)'), /« b », qui n'existe pas/); assert.match(m('a = box(5,5,5) | add(z=3)'), /pas de réglage « z »/); assert.match(m('a = box(5,5,5) | bevel()'), /manque|refuse/); assert.match(m('a = box(5,5'), /mal placé|refuse/);
 });
 essai('personnages reconnus', () => { const g = 'X\nFIGURINE: a'; for (const d of ['une sorcière', 'un pirate', 'le roi', 'une fée', 'un ours', 'le Père Noël']) assert.deepEqual(T.guidePour(g, d)[1], ['FIGURINE'], d); for (const d of ['une brouette', 'un tiroir', 'une équerre', 'un support de téléphone', 'un pot de fleurs']) assert.deepEqual(T.guidePour(g, d)[1], [], d); });
+essai('modèle joint', () => {
+  const lis = (x) => fs.readFileSync(new URL('../docs/' + x, import.meta.url), 'utf8'), [g, p] = T.guidePour(lis('ia.txt'), 'un chevalier', lis('exemples/fermier-fourche.txt'));
+  assert.deepEqual(p, ['FIGURINE', 'MODELE']); assert.ok(g.includes('75 a 95 pieces')); f(g.split('87 pieces):\n')[1]);
+  assert.ok(!T.guidePour(lis('ia.txt'), 'une brouette', 'X')[0].includes('STYLE'));
+});
 essai('couleur', () => assert.match(T.colorer(B, 'a', [0, 0.5, 1]), /color\(0,\.5,1\) # fin/));
 essai('dupliquer, supprimer, renommer', () => {
   const [t, nom] = T.dupliquer(B, 'a', [25, 0, 0]); assert.equal(nom, 'a1'); pres(f(t).pieces.a1.min, [15, -10, 0]);

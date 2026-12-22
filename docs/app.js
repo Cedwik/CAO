@@ -1,6 +1,6 @@
 import * as T from './texte.js';
 import { creerVue } from './vue.js';
-import { modeles, dessiner } from './locale.js';
+import { SERVEURS, modeles, dessiner } from './locale.js';
 
 const $ = (id) => document.getElementById(id), MAX = 100000;
 const faire = (balise, props = {}, ...enfants) => { const e = Object.assign(document.createElement(balise), props); e.append(...enfants); return e; };
@@ -277,12 +277,14 @@ $('appliquer').onclick = async () => {
 };
 
 // --- IA locale ---
-let arret = null, jeton = '';
+let arret = null, jeton = '', serveur = 'lmstudio';
+$('serveur').value = Object.hasOwn(SERVEURS, stock.lire('serveur', '')) ? stock.lire('serveur', '') : 'lmstudio';
+$('serveur').onchange = () => { arret?.abort(); jeton = ''; $('relie').hidden = true; stock.ecrire('serveur', $('serveur').value); direLocal(`Collez le jeton de ${SERVEURS[$('serveur').value].nom}, puis reliez.`); };
 const direLocal = (m) => { $('etatLocal').textContent = m; };
 $('relier').onclick = async () => {
-  $('relier').disabled = true; direLocal('Connexion à LM Studio…');
+  $('relier').disabled = true; const s = $('serveur').value; direLocal(`Connexion à ${SERVEURS[s].nom}…`);
   try {
-    const j = $('jeton').value.trim(), l = await modeles(j); jeton = j; $('jeton').value = '';
+    const j = $('jeton').value.trim(), l = await modeles(s, j); jeton = j; serveur = s; $('jeton').value = '';
     $('modele').replaceChildren(...l.map((n) => new Option(n, n))); $('relie').hidden = false; direLocal('Relié. Écrivez votre demande plus haut.');
   } catch (e) { jeton = ''; $('relie').hidden = true; direLocal(e.message); }
   $('relier').disabled = false;
@@ -296,7 +298,7 @@ $('demander').onclick = async () => {
   let brouillon = texte, pieces = resultat.pieces;
   try {
     const r = await dessiner({
-      jeton, modele: $('modele').value, signal: arret.signal,
+      serveur, jeton, modele: $('modele').value, reflexion: $('reflexion').value, signal: arret.signal,
       guide: T.guidePour(guide, demande() + '\n' + texte)[0],
       message: [...(texte.trim() ? ['PIECE ACTUELLE:\n' + texte.trim()] : []), ...signaler(), 'DEMANDE: ' + demande()].join('\n\n'),
       avance: (n, recu, pense) => direLocal(`${n > 1 ? `Correction, essai ${n} sur 3 : ` : ''}${pense ? "l'IA réfléchit" : "l'IA écrit"}, ${recu} tokens, ${Math.round((Date.now() - debut) / 1000)} s`),

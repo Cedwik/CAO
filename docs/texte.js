@@ -367,7 +367,7 @@ export function differences(avant, apres_) {
 
 // Le guide à la carte : la base toujours, les autres parties seulement si le sujet s'y prête
 const SUJETS = {
-  FIGURINE: /figurin|personnag|bonhomme|perso\b|nain|elfe|héros|heros|fermi|robot|monstre|dragon|statu|t[êe]te|visage|casque|chapeau|barbe|chien|chat|cheval|vache|animal|animaux|oiseau|poule|low.?poly|poly\b|flat\(\)/i,
+  FIGURINE: /figurin|personnag|bonhomme|perso\b|nain|elfe|héros|heros|fermi|robot|monstre|dragon|statu|t[êe]te|visage|casque|chapeau|barbe|chien|chat|cheval|chevalier|sorci|pirate|\broi\b|reine|prince|mage|magicien|soldat|guerri|viking|gobelin|\borc|ogre|\bf[ée]e\b|ninja|samoura|astronaut|zombie|squelette|vampire|clown|pompier|polici|docteur|m[ée]decin|enfant|fille|gar[çc]on|homme|femme|p[èe]re no[ëe]l|lutin|\bours|lapin|renard|\bloup|\blion\b|dinosaur|licorne|archer|aventuri|barbare|paysan|ouvrier|marchand|vache|animal|animaux|oiseau|poule|low.?poly|poly\b|flat\(\)/i,
   MOBILE: /mobile|articul|anim[ée]r?\b|bouge|marche(r|nt)?\b|ferme de th|group\(/i,
   'LEARN I/O': /learn|usine|convoyeur|capteur|automate|v[ée]rin|citerne|units\("m"\)/i,
 };
@@ -379,6 +379,43 @@ export function guidePour(guide, sujet, modele = '') {
   }).join('\n');
   if (!modele || !pris.includes('FIGURINE')) return [texte, pris];
   return [texte + '\nSTYLE LOW-POLY OBLIGATOIRE: imite la richesse du MODELE ci-dessous (25 pieces ou plus). Corps et barbe en loft, pas en box. Bras en tube plies, decolles du corps. Tete grosse (1/4 de la hauteur), corps trapu. Tout objet tenu passe dans la main. Accessoires: ceinture, boucle, sac, outil. cyl segs=7, spheres = icosphere(r,subdiv=1). Invente un AUTRE personnage, ne recopie pas le modele.\nMODELE (nain):\n' + modele.trim(), [...pris, 'MODELE']];
+}
+
+// Met de côté ce qui bloque le moteur, sans décaler les lignes : l'opération fautive si on la repère, sinon la pièce entière.
+// Rend [texte allégé, nom de la pièce, pièce enlevée ou non], ou null si la ligne ne correspond à rien.
+export function ecarter(t, ligne, message) {
+  let pos = 0; for (let n = 1; n < ligne; n++) { pos = t.indexOf('\n', pos) + 1; if (!pos) return null; }
+  const fin = (t.indexOf('\n', pos) + 1 || t.length + 1) - 1, s = lire(t).find((x) => x.de <= fin && x.a > pos); if (!s) return null;
+  const src = t.slice(s.de, s.a), vide = (x) => '\n'.repeat(x.split('\n').length - 1), op = (/\| ?(\w+)\(\)/.exec(message) || [])[1];
+  if (s.nom && op) {
+    let k = morceaux(src).map((m, i) => [m, i]).filter(([m, i]) => i && m.op === op);
+    if (/missing operand/.test(message)) k = k.filter(([m]) => m.args.every((x) => /^at\s*=/.test(x.txt)));
+    if (k.length === 1) { const [m, i] = k[0], de = morceaux(src)[i - 1].a; return [couper(t, s.de + de, s.de + m.a, vide(src.slice(de, m.a))), s.nom, false]; }
+  }
+  t = couper(t, s.de, s.a, vide(src));
+  if (s.nom && !trouver(t, s.nom)) for (const g of lire(t).reverse()) {
+    const x = t.slice(g.de, g.a); if (!/^group\(/.test(x) || !x.includes(`"${s.nom}"`)) continue;
+    const y = x.replace(new RegExp(`(\\[[^\\]]*?),\\s*"${s.nom}"|"${s.nom}"\\s*,?\\s*`), '$1'); t = couper(t, g.de, g.a, /\[\s*\]/.test(y) ? vide(x) : y);
+  }
+  return [t, s.nom, true];
+}
+
+// Les refus du moteur, en français
+export function traduire(message) {
+  const m = message.replace(/^line \d+: /, ''), op = (/^\|? ?(\w+)\(\)/.exec(m) || [])[1], x = (re) => re.exec(m);
+  let r;
+  if ((r = x(/unknown function '(\w+)'(?: \(did you mean '(\w+)')?/))) return `« ${r[1]} » n'existe pas dans le langage${r[2] ? `, sans doute « ${r[2]} »` : ''}`;
+  if (/missing operand/.test(m)) return `« ${op} » ne dit pas quelle forme ${{ add: 'ajouter', cut: 'retirer', intersect: 'croiser' }[op] || 'utiliser'}`;
+  if ((r = x(/unknown identifier '(\w+)'/))) return `il est question de « ${r[1]} », qui n'existe pas`;
+  if ((r = x(/unknown keyword argument '(\w+)'/))) return `« ${op} » n'a pas de réglage « ${r[1]} »`;
+  if ((r = x(/unexpected character '(.)'/))) return /[^\x00-\x7f]/.test(r[1]) ? `le caractère « ${r[1]} » est interdit : pas d'accent dans les noms` : `le caractère « ${r[1]} » n'a rien à faire là`;
+  if ((r = x(/^expected (.+), got (.+)$/))) return `parenthèse, virgule ou crochet mal placé, près de ${r[2].replace(/end of (input|line|file)/, 'la fin')}`;
+  if ((r = x(/missing (\w+)/))) return `il manque une valeur à « ${op || r[1]} »`;
+  if (/no flat top face/.test(m)) return 'la pièce n\'a pas de dessus plat à ouvrir';
+  if (/unsupported character/.test(m)) return 'les lettres 3D n\'acceptent que A à Z, 0 à 9, espace et - . _ :';
+  if (/exceeds limit/.test(m)) return 'une répétition est trop grande';
+  if (/^(Calcul|Texte|Le moteur|Aucun)/.test(m)) return m;
+  return `le moteur 3D refuse${op ? ` « ${op} »` : ''} (${m.replace(/; accepted:[\s\S]*/, '').slice(0, 140)})`;
 }
 
 // Style low-poly : grandes facettes partout. Agit sur chaque forme, même imbriquée (add, cut…).

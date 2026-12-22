@@ -23,16 +23,31 @@ let file = Promise.resolve();
 const enFile = (f) => { const p = file.then(f); file = p.catch(() => {}); return p; };
 
 // --- État : le texte est la seule source ---
-let texte = '', resultat = { unite: 'mm', pieces: {} }, erreur = '', avant = [], suite = [];
+let texte = '', resultat = { unite: 'mm', pieces: {} }, erreur = '', ecarts = [], sain = '', avant = [], suite = [];
 const vue = creerVue($('vue'), { choisi: () => { montrerPiece(); if (vue.choisi()) ouvrirOnglet('piece'); }, deplace: (n, d) => agir((t) => T.deplacer(t, n, d)), perce, trace, extrude,
   longueur: (d) => { $('long').value = d; $('consigne').firstElementChild.textContent = `${d > 0 ? 'Tirer' : 'Enfoncer'} de ${Math.abs(d).toLocaleString('fr-BE', { maximumFractionDigits: 3 })} ${resultat.unite}`; },
   incline: () => direErreur('Cette face est inclinée : seules les faces droites peuvent être extrudées.') });
 
 function direErreur(m) {
-  const l = /^line (\d+): ([\s\S]*)/.exec(m), f = /unknown function '(\w+)'(?: \(did you mean '(\w+)'\?\))?/.exec(m);
-  let s = f ? `« ${f[1]} » n'existe pas dans le langage${f[2] ? `. Vouliez-vous dire « ${f[2]} » ?` : '.'}` : l ? l[2] : m;
-  if (s.length > 260) s = s.slice(0, 260) + '…';
-  $('etat').className = 'erreur'; $('etat').textContent = (l ? `Ligne ${l[1]} : ` : '') + s;
+  const l = /^line (\d+): /.exec(m), f = l || /^(operation|SCULTA)/.test(m) ? T.traduire(m) : m;
+  $('etat').className = 'erreur'; $('etat').textContent = l ? `Ligne ${l[1]} : ${f}.` : f;
+}
+function direEcarts() {
+  const e = ecarts[0], n = ecarts.length - 1;
+  $('etat').className = 'erreur';
+  $('etat').textContent = `${e.nom ? `La pièce « ${e.nom} »` : `La ligne ${e.ligne}`} ${e.entiere ? 'est mise de côté' : 'est affichée sans ce détail'} : ${T.traduire(e.message)}.`
+    + (n ? ` ${n} autre${n > 1 ? 's' : ''} problème${n > 1 ? 's' : ''}.` : '') + " Pour la faire corriger : onglet IA, « Copier pour l'IA ».";
+}
+// Essaie le texte ; ce qui bloque est mis de côté, le reste s'affiche
+async function essayer(t) {
+  const liste = []; let u = t;
+  for (;;) {
+    try { return { r: await lancer(u), u, liste }; } catch (e) {
+      const l = /^line (\d+): /.exec(e.message), x = l && liste.length < 25 ? T.ecarter(u, +l[1], e.message) : null;
+      if (!x) throw e;
+      liste.push({ nom: x[1], entiere: x[2], ligne: +l[1], message: e.message }); u = x[0];
+    }
+  }
 }
 function direEtat() {
   const { min, max, unite, resume = '' } = resultat, n = Object.keys(resultat.pieces).length;
@@ -45,10 +60,14 @@ function direEtat() {
   if (min[2] < -1e-3) s += ' · passe sous le sol';
   $('etat').textContent = s;
 }
-async function prendre(t, r, recadrer) {
+async function prendre(t, x, recadrer) {
+  const r = x && x.r;
   texte = t; if ($('texte').value !== t && document.activeElement !== $('texte')) $('texte').value = t; // ne pas écraser une frappe en cours
   stock.ecrire('courant', t);
-  if (r) { resultat = r; erreur = ''; await vue.montrer(r, recadrer); reglerPas(); direEtat(); }
+  if (r) {
+    resultat = r; ecarts = x.liste; sain = x.u; erreur = ecarts.slice(0, 5).map((e) => `${e.nom || 'ligne ' + e.ligne}: ${e.message.replace(/^line \d+: /, '').replace(/; accepted:[\s\S]*/, '').slice(0, 160)}`).join(' ; ');
+    await vue.montrer(r, recadrer); reglerPas(); if (ecarts.length) direEcarts(); else direEtat();
+  }
   montrerPiece(); poids(); boutons(); $('tout').hidden = $('lowpoly').hidden = !Object.keys(resultat.pieces).length;
 }
 const noter = () => { if (avant[avant.length - 1] !== texte) avant.push(texte); if (avant.length > 200) avant.shift(); suite = []; };
@@ -58,7 +77,8 @@ const boutons = () => { $('annuler').disabled = !avant.length; $('retablir').dis
 const agir = (f, { recadrer = false, choisir } = {}) => (reprendreFrappe(), enFile(async () => {
   try {
     const t = f(texte); if (t === texte) return true;
-    const r = await lancer(t); noter(); await prendre(t, r, recadrer);
+    const x = await essayer(t); if (x.liste.length > ecarts.length) throw new Error(x.liste[x.liste.length - 1].message);
+    noter(); await prendre(t, x, recadrer);
     if (choisir) { vue.choisir(choisir); montrerPiece(); }
     return true;
   } catch (e) { direErreur(e.message); if (resultat.min) await vue.montrer(resultat); return false; }
@@ -67,12 +87,12 @@ const agir = (f, { recadrer = false, choisir } = {}) => (reprendreFrappe(), enFi
 const poserTexte = (t, recadrer) => enFile(async () => {
   if (t.length > MAX) { direErreur('Texte trop long.'); return false; }
   if (t !== texte) noter();
-  try { await prendre(t, await lancer(t), recadrer); return true; } catch (e) { await prendre(t); erreur = e.message; direErreur(e.message); return false; }
+  try { await prendre(t, await essayer(t), recadrer); return !ecarts.length; } catch (e) { await prendre(t); erreur = e.message; direErreur(e.message); return false; }
 });
 const remonter = (de, vers) => enFile(async () => {
   if (!de.length) return;
   vers.push(texte); const t = de.pop();
-  try { await prendre(t, await lancer(t)); } catch (e) { await prendre(t); erreur = e.message; direErreur(e.message); }
+  try { await prendre(t, await essayer(t)); } catch (e) { await prendre(t); erreur = e.message; direErreur(e.message); }
 });
 $('annuler').onclick = () => remonter(avant, suite);
 $('retablir').onclick = () => remonter(suite, avant);
@@ -245,7 +265,7 @@ const faireGuide = () => T.guidePour(guide, demande() + '\n' + texte, $('style')
 let guide = '', connu = null; // connu : le texte que l'IA de la conversation en cours a déjà lu
 fetch('ia.txt').then((r) => (r.ok ? r.text() : '')).then((g) => { guide = g.trim(); poids(); }).catch(() => {});
 const demande = () => $('demande').value.trim() || (erreur ? 'corrige' : 'propose une piece');
-const signaler = () => (erreur ? ['ERREUR A CORRIGER: ' + erreur.replace(/; accepted:[\s\S]*/, '').slice(0, 300)] : []);
+const signaler = () => (erreur ? ['ERREUR A CORRIGER: ' + erreur.replace(/; accepted:[\s\S]*/, '').slice(0, 600)] : []);
 function messageIA() {
   const l = []; let joint = [];
   const neuve = $('nouvelle').checked || connu === null;
@@ -278,7 +298,8 @@ $('appliquer').onclick = async () => {
   try { [t, r] = T.fusionner(texte, $('reponse').value, resultat.pieces); } catch (e) { direErreur(e.message); return; }
   const avantReponse = texte, ok = await poserTexte(t, true);
   if (connu === avantReponse) connu = texte; // l'IA connaît ses propres changements
-  if (ok) { $('reponse').value = ''; $('demande').value = ''; direBilan(r); }
+  $('reponse').value = ''; $('demande').value = '';
+  if (ok) direBilan(r);
   poids();
 };
 
@@ -318,7 +339,10 @@ $('demander').onclick = async () => {
     const final = texte === depart ? brouillon : reponses.reduce((t, x) => T.fusionner(t, x, resultat.pieces)[0], texte);
     if (await poserTexte(final, true)) { $('demande').value = ''; direLocal(`Terminé en ${Math.round((Date.now() - debut) / 1000)} s${r.essais > 1 ? `, après ${r.essais} essais` : ''}.`); }
     poids();
-  } catch (e) { direLocal(e.name === 'AbortError' ? 'Arrêté. Votre pièce n\'a pas changé.' : e.message); }
+  } catch (e) {
+    direLocal(e.name === 'AbortError' ? 'Arrêté. Votre pièce n\'a pas changé.' : e.message);
+    if (e.name !== 'AbortError' && reponses.length && texte === depart && brouillon !== depart) { await poserTexte(brouillon, true); direLocal(ecarts.length ? 'Terminé, mais il reste une erreur : redemandez-lui de corriger.' : 'Terminé.'); }
+  }
   arret = null; $('demander').hidden = false; $('arreter').hidden = true;
 };
 
@@ -356,9 +380,9 @@ document.querySelectorAll('[data-f]').forEach((b) => { b.onclick = () => enFile(
     options = { hauteur, nom: $('nomFichier').value.trim() || 'piece' };
   }
   try {
-    const octets = f === 'txt' ? texte : await lancer(texte, f, options);
+    const octets = f === 'txt' ? texte : await lancer(sain, f, options);
     const a = faire('a', { href: URL.createObjectURL(new Blob([octets])), download: ($('nomFichier').value.trim().replace(/[^\p{L}\p{N} ._-]/gu, '') || 'piece') + '.' + f });
-    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); direEtat();
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); if (!ecarts.length) direEtat();
   } catch (e) { direErreur(e.message); }
 }); });
 $('ouvrir').onchange = async () => { const f = $('ouvrir').files[0]; $('ouvrir').value = ''; if (!f) return; if (f.size > MAX) { direErreur('Fichier trop lourd : 100 Ko au maximum.'); return; } vue.choisir(null); poserTexte(await f.text(), true); };

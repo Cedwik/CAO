@@ -105,6 +105,23 @@ essai('low-poly', () => {
   }
   assert.equal(T.lowpoly('a = cyl(2,5,32) | add(sphere(3,at=(0,0,4))) | bevel(all,1,segs=4) | subsurf(levels=2) # cyl(1)\n'), 'flat()\na = cyl(2,5,segs=7) | add(icosphere(3,subdiv=1,at=(0,0,4))) | bevel(all,1) # cyl(1)\n');
 });
+essai('ligne fautive mise de côté', () => {
+  const err = (t) => { try { f(t); return null; } catch (e) { return e.message; } };
+  const passe = (t) => { const l = []; for (let m; (m = err(t)) && l.length < 25;) { const x = T.ecarter(t, +/^line (\d+)/.exec(m)[1], m); assert.ok(x, m); assert.equal(x[0].split('\n').length, t.split('\n').length); l.push([x[1], x[2]]); t = x[0]; } return [t, l]; };
+  let [t, l] = passe('a = box(5,5,5)\nb = cyl(2,9)\n  | add()\n  | color(1,0,0)\nc = box(1,1,1)\n'); assert.deepEqual(l, [['b', false]]); assert.match(t, /color\(1,0,0\)/); assert.equal(T.noms(t).length, 3);
+  [t, l] = passe('a = box(5,5,5) | add(at=(0,0,3)) | add(sphere(2))\n'); assert.deepEqual(l, [['a', false]]); assert.match(t, /add\(sphere\(2\)\)/);
+  [t, l] = passe('m_g = bxo(3)\nm_d = m_g | scale(-1,1,1)\nk = box(1,1,1)\ngroup("bras",["m_g","m_d"],pivot=(0,0,1))\ngroup("corps",["m_g","k","m_d"],pivot=(0,0,1))\n'); assert.deepEqual(l.map((x) => x[0]), ['m_g', 'm_d']); assert.match(t, /"corps",\["k"\]/); assert.ok(!/"bras"/.test(t));
+  [t, l] = passe('tête = box(1,1,1)\nb = box(2,2,2)\n'); assert.deepEqual(T.noms(t), ['b']);
+  [t, l] = passe('a = box(1,1\nb = box(2,2,2)\n'); assert.ok(l.length);
+  const N = fs.readFileSync(new URL('../docs/exemples/fermier-fourche.txt', import.meta.url), 'utf8');
+  [t, l] = passe(N.replace('| add(icosphere(1.5,subdiv=0', '| add(icosfere(1.5,subdiv=0').replace(/^crane = .*$/m, 'crane = icosphere(10) | add()')); assert.ok(Object.keys(f(t).pieces).length >= 86);
+});
+essai('erreurs en français', () => {
+  const m = (t) => { try { f(t); return ''; } catch (e) { return T.traduire(e.message); } };
+  assert.match(m('a = box(5,5,5) | add()'), /« add » ne dit pas quelle forme ajouter/); assert.match(m('a = bxo(5)'), /sans doute « box »/); assert.match(m('tête = box(1,1,1)'), /accent/);
+  assert.match(m('a = b | move(1,0,0)'), /« b », qui n'existe pas/); assert.match(m('a = box(5,5,5) | add(z=3)'), /pas de réglage « z »/); assert.match(m('a = box(5,5,5) | bevel()'), /manque|refuse/); assert.match(m('a = box(5,5'), /mal placé|refuse/);
+});
+essai('personnages reconnus', () => { const g = 'X\nFIGURINE: a'; for (const d of ['une sorcière', 'un pirate', 'le roi', 'une fée', 'un ours', 'le Père Noël']) assert.deepEqual(T.guidePour(g, d)[1], ['FIGURINE'], d); for (const d of ['une brouette', 'un tiroir', 'une équerre', 'un support de téléphone', 'un pot de fleurs']) assert.deepEqual(T.guidePour(g, d)[1], [], d); });
 essai('couleur', () => assert.match(T.colorer(B, 'a', [0, 0.5, 1]), /color\(0,\.5,1\) # fin/));
 essai('dupliquer, supprimer, renommer', () => {
   const [t, nom] = T.dupliquer(B, 'a', [25, 0, 0]); assert.equal(nom, 'a1'); pres(f(t).pieces.a1.min, [15, -10, 0]);

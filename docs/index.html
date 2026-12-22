@@ -62,12 +62,37 @@
       <div class="trio" id="bords"></div>
       <h2>Percer</h2>
       <div class="rang"><label class="ligne">Diamètre <input id="diam" type="number" inputmode="decimal" min="0" step="any"></label><button id="percer">Toucher l'endroit à percer</button></div>
+      <h2>Extruder une face <small>négatif pour enfoncer</small></h2>
+      <div class="rang"><label class="ligne">Longueur <input id="long" type="number" inputmode="decimal" step="any"></label><button id="extruder">Toucher ou tirer une face</button></div>
       <h2>Avec une autre pièce</h2>
       <div class="rang"><select id="autre" aria-label="Autre pièce"></select><button id="souder">Souder</button><button id="creuser">Creuser avec</button></div>
+      <details><summary>Couper, évider, adoucir, répéter</summary>
+        <h2>Couper</h2>
+        <div class="trio"><label>Axe <select id="coupeAxe"><option value="0">X</option><option value="1">Y</option><option value="2">Z</option></select></label>
+          <label>À la cote <input id="coupeCote" type="number" inputmode="decimal" step="any"></label>
+          <label>Garder <select id="coupeGarder"><option value="0">Les deux</option><option value="-1">Côté −</option><option value="1">Côté +</option></select></label></div>
+        <button id="couper">Couper</button>
+        <h2>Évider</h2>
+        <div class="rang"><label class="ligne">Paroi <input id="paroi" type="number" inputmode="decimal" min="0" step="any"></label>
+          <label class="ligne case"><input type="checkbox" id="ouvert" checked> Ouvert sur le dessus</label>
+          <button id="evider">Évider</button><button id="remplir">Remplir</button></div>
+        <h2><label for="adoucir">Adoucir</label> <small>arrondit tout et réduit un peu la pièce</small></h2>
+        <select id="adoucir"><option value="0">Non</option><option value="1">Un peu</option><option value="2">Beaucoup</option><option value="3">Maximum</option></select>
+        <h2>Répéter</h2>
+        <div class="trio"><label>Nombre <input id="repN" type="number" inputmode="numeric" min="2" max="100" step="1" value="4"></label>
+          <label>Sens <select id="repSens"><option value="0">Vers X</option><option value="1">Vers Y</option><option value="2">Vers Z</option><option value="c">En cercle</option></select></label>
+          <label id="repPasL">Tous les <input id="repPas" type="number" inputmode="decimal" step="any"></label></div>
+        <button id="repeter">Répéter</button>
+        <p class="aide" id="repAide" hidden>Le cercle tourne autour du centre du tapis : éloignez d'abord la pièce du centre.</p>
+      </details>
       <h2>Couleur</h2>
       <input id="couleur" type="color" aria-label="Couleur de la pièce">
       <div class="rang fin"><button id="dupliquer">Dupliquer</button><button id="supprimer" class="danger">Supprimer</button></div>
     </div>
+    <details id="tout"><summary>Agrandir ou tourner l'ensemble</summary>
+      <div class="rang"><label class="ligne">Taille en % <input id="toutTaille" type="number" inputmode="decimal" min="1" step="any" value="150"></label><button id="agrandir">Agrandir ou réduire</button></div>
+      <div class="rang"><label class="ligne">Angle <input id="toutAngle" type="number" inputmode="decimal" step="any" value="90"></label><button id="tournerTout">Tourner sur le tapis</button></div>
+    </details>
   </div>
 
   <div class="page" id="p-texte" role="tabpanel">
@@ -100,7 +125,7 @@
     <div class="rang" id="exports">
       <button data-f="stl">STL <small>impression 3D</small></button><button data-f="3mf">3MF <small>avec couleurs</small></button>
       <button data-f="glb">GLB <small>Learn I/O, jeux</small></button><button data-f="step">STEP <small>autres CAO</small></button>
-      <button data-f="png">PNG <small>image</small></button><button data-f="txt">Texte</button>
+      <button data-f="js">JS <small>La ferme de Théo</small></button><button data-f="png">PNG <small>image</small></button><button data-f="txt">Texte</button>
     </div>
     <h2>Ouvrir un texte</h2>
     <input type="file" id="ouvrir" accept=".txt,text/plain" aria-label="Ouvrir un fichier texte">

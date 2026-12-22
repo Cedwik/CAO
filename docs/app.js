@@ -7,7 +7,7 @@ const stock = { lire(k, d) { try { return JSON.parse(localStorage.getItem('cao.'
 
 // --- Moteur : une demande à la fois, arrêtée au bout de 20 s ---
 let ouvrier = null, numero = 0;
-function lancer(code, format) {
+function lancer(code, format, options) {
   if (!ouvrier) ouvrier = new Worker('moteur.js', { type: 'module' });
   const id = ++numero, o = ouvrier;
   return new Promise((ok, non) => {
@@ -15,7 +15,7 @@ function lancer(code, format) {
     const delai = setTimeout(() => arret('Calcul arrêté après 20 secondes : la pièce est trop lourde.'), 20000);
     o.onmessage = ({ data }) => { if (data.id !== id) return; clearTimeout(delai); data.erreur ? non(new Error(data.erreur)) : ok(data.ok); };
     o.onerror = () => arret("Le moteur 3D n'a pas pu démarrer dans ce navigateur.");
-    o.postMessage({ id, code, format });
+    o.postMessage({ id, code, format, options });
   });
 }
 let file = Promise.resolve();
@@ -23,7 +23,9 @@ const enFile = (f) => (file = file.then(f, f));
 
 // --- État : le texte est la seule source ---
 let texte = '', resultat = { unite: 'mm', pieces: {} }, erreur = '', avant = [], suite = [];
-const vue = creerVue($('vue'), { choisi: () => { montrerPiece(); if (vue.choisi()) ouvrirOnglet('piece'); }, deplace: (n, d) => agir((t) => T.deplacer(t, n, d)), perce, trace });
+const vue = creerVue($('vue'), { choisi: () => { montrerPiece(); if (vue.choisi()) ouvrirOnglet('piece'); }, deplace: (n, d) => agir((t) => T.deplacer(t, n, d)), perce, trace, extrude,
+  longueur: (d) => { $('long').value = d; $('consigne').firstElementChild.textContent = `${d > 0 ? 'Tirer' : 'Enfoncer'} de ${Math.abs(d).toLocaleString('fr-BE', { maximumFractionDigits: 3 })} ${resultat.unite}`; },
+  incline: () => direErreur('Cette face est inclinée : seules les faces droites peuvent être extrudées.') });
 
 function direErreur(m) {
   const l = /^line (\d+): ([\s\S]*)/.exec(m), f = /unknown function '(\w+)'(?: \(did you mean '(\w+)'\?\))?/.exec(m);
@@ -46,7 +48,7 @@ async function prendre(t, r, recadrer) {
   texte = t; if ($('texte').value !== t && document.activeElement !== $('texte')) $('texte').value = t; // ne pas écraser une frappe en cours
   stock.ecrire('courant', t);
   if (r) { resultat = r; erreur = ''; await vue.montrer(r, recadrer); reglerPas(); direEtat(); }
-  montrerPiece(); poids(); boutons();
+  montrerPiece(); poids(); boutons(); $('tout').hidden = !Object.keys(resultat.pieces).length;
 }
 const noter = () => { if (avant[avant.length - 1] !== texte) avant.push(texte); if (avant.length > 200) avant.shift(); suite = []; };
 const boutons = () => { $('annuler').disabled = !avant.length; $('retablir').disabled = !suite.length; };
@@ -86,6 +88,7 @@ const onglets = [...document.querySelectorAll('[role=tab]')];
 function ouvrirOnglet(nom) {
   if (!onglets.some((o) => o.dataset.o === nom)) nom = 'dessiner';
   for (const o of onglets) { const oui = o.dataset.o === nom; o.setAttribute('aria-selected', oui); o.tabIndex = oui ? 0 : -1; $('p-' + o.dataset.o).hidden = !oui; }
+  if (vue && !$('consigne').hidden && nom !== 'piece' && nom !== 'dessiner') finMode();
   document.querySelector('.contenu').scrollTop = 0; stock.ecrire('onglet', nom);
 }
 const voisin = (d) => { const i = onglets.findIndex((o) => o.getAttribute('aria-selected') === 'true') + d; if (onglets[i]) { ouvrirOnglet(onglets[i].dataset.o); return onglets[i]; } };
@@ -125,14 +128,22 @@ function reglerPas() {
   if (pasUnite === resultat.unite) return; pasUnite = resultat.unite;
   $('pas').replaceChildren(...(usine() ? [[0.01, '1 cm'], [0.05, '5 cm'], [0.1, '10 cm']] : [[0.1, '0,1 ' + pasUnite], [1, '1 ' + pasUnite], [5, '5 ' + pasUnite], [10, '10 ' + pasUnite]]).map(([v, s]) => new Option(s, v)));
   $('pas').value = usine() ? 0.01 : 1; vue.pas(pas()); $('diam').value = usine() ? 0.02 : 4;
+  $('long').value = usine() ? 0.05 : 5; $('paroi').value = usine() ? 0.01 : 2;
 }
 $('pas').onchange = () => vue.pas(pas());
 
-function entrerMode(m, consigne) { vue.mode(m); $('consigne').hidden = false; $('consigne').firstElementChild.textContent = consigne; $('tracer').setAttribute('aria-pressed', m === 'tracer'); $('percer').setAttribute('aria-pressed', m === 'percer'); }
-function finMode() { vue.mode('choisir'); $('consigne').hidden = true; $('tracer').setAttribute('aria-pressed', false); $('percer').setAttribute('aria-pressed', false); }
+function entrerMode(m, consigne) { vue.mode(m); $('consigne').hidden = false; $('consigne').firstElementChild.textContent = consigne; $('tracer').setAttribute('aria-pressed', m === 'tracer'); $('percer').setAttribute('aria-pressed', m === 'percer'); $('extruder').setAttribute('aria-pressed', m === 'extruder'); }
+function finMode() { vue.mode('choisir'); $('consigne').hidden = true; $('tracer').setAttribute('aria-pressed', false); $('percer').setAttribute('aria-pressed', false); $('extruder').setAttribute('aria-pressed', false); }
 $('finMode').onclick = finMode;
 $('tracer').onclick = () => entrerMode('tracer', 'Dessinez un contour fermé sur le tapis.');
 $('percer').onclick = () => entrerMode('percer', "Touchez l'endroit à percer.");
+const AIDE_FACE = 'Tirez une face, ou touchez-la pour la longueur choisie.';
+$('extruder').onclick = () => entrerMode('extruder', AIDE_FACE);
+function extrude(n, axe, sens, tire) {
+  $('consigne').firstElementChild.textContent = AIDE_FACE;
+  const d = tire ?? $('long').valueAsNumber; if (!Number.isFinite(d) || !d) { direErreur('Indiquez une longueur différente de 0.'); return; }
+  agir((t) => T.extruder(t, n, axe, sens, d), { choisir: n });
+}
 function perce(n, p, axe, long) {
   const d = +$('diam').value; if (!(d > 0)) { direErreur('Indiquez un diamètre plus grand que 0.'); return; }
   agir((t) => T.percer(t, n, p, axe, d / 2, long), { choisir: n });
@@ -175,9 +186,17 @@ function montrerPiece() {
   $('pos').replaceChildren(...actuel.map((a, k) => champ('XYZ'[k], a, (v) => { const d = [0, 0, 0]; d[k] = v - a; agir((t) => T.deplacer(t, c, d), { choisir: c }); })));
   $('bords').replaceChildren(...[['Verticaux', 'vertical'], ['Dessus', 'top_rim'], ['Tous', 'all']].map(([s, k]) => champ(s, T.rayonArrondi(src, k), (v) => agir((t) => T.arrondir(t, c, k, Math.max(0, v)), { choisir: c }), { min: 0 })));
   $('couleur').value = couleurDe(src);
+  if (coupePour !== c + $('coupeAxe').value) { coupePour = c + $('coupeAxe').value; const k = +$('coupeAxe').value; $('coupeCote').value = +((p.min[k] + p.max[k]) / 2).toFixed(3); }
+  $('adoucir').value = /[123]/.exec(T.argument(src, 'subsurf', 0))?.[0] ?? 0; $('remplir').hidden = !T.argument(src, 'shell', 0);
+  pasRepetition();
   const autres = liste.filter((n) => n !== c);
   $('autre').replaceChildren(...autres.map((n) => new Option(n, n)));
   for (const id of ['autre', 'souder', 'creuser']) $(id).disabled = !autres.length;
+}
+let coupePour = '';
+function pasRepetition() {
+  const k = $('repSens').value, n = vue.choisi(), rond = k === 'c'; $('repPasL').hidden = rond; $('repAide').hidden = !rond;
+  if (!rond && n) { const p = resultat.pieces[n]; $('repPas').value = +(Math.ceil((p.max[k] - p.min[k]) * 1.2 / pas()) * pas()).toFixed(3); }
 }
 const c = () => vue.choisi();
 const centre = (n) => { const p = resultat.pieces[n]; return p.min.map((v, i) => (v + p.max[i]) / 2); };
@@ -187,6 +206,26 @@ document.querySelectorAll('[data-axe]').forEach((b) => { b.onclick = () => { con
 $('couleur').onchange = () => { const n = c(), h = $('couleur').value; agir((t) => T.colorer(t, n, [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255)), { choisir: n }); };
 $('souder').onclick = () => { const n = c(), b = $('autre').value; agir((t) => T.combiner(t, n, b, 'add'), { choisir: n }); };
 $('creuser').onclick = () => { const n = c(), b = $('autre').value; agir((t) => T.combiner(t, n, b, 'cut'), { choisir: n }); };
+$('coupeAxe').onchange = montrerPiece; $('repSens').onchange = pasRepetition;
+$('couper').onclick = () => {
+  const n = c(), k = +$('coupeAxe').value, v = $('coupeCote').valueAsNumber, p = resultat.pieces[n];
+  if (!(v > p.min[k] && v < p.max[k])) { direErreur(`La cote doit être entre ${+p.min[k].toFixed(3)} et ${+p.max[k].toFixed(3)}.`); return; }
+  agir((t) => T.trancher(t, n, k, v, +$('coupeGarder').value), { choisir: n });
+};
+$('evider').onclick = () => { const n = c(), e = $('paroi').valueAsNumber; if (!(e > 0)) { direErreur('La paroi doit être plus épaisse que 0.'); return; } agir((t) => T.regler(t, n, 'shell', `shell(${T.nb(e)},open_top=${$('ouvert').checked})`), { choisir: n }); };
+$('remplir').onclick = () => { const n = c(); agir((t) => T.regler(t, n, 'shell', ''), { choisir: n }); };
+$('adoucir').onchange = () => { const n = c(), v = +$('adoucir').value; agir((t) => T.regler(t, n, 'subsurf', v ? `subsurf(levels=${v})` : ''), { choisir: n }).then(montrerPiece); };
+$('repeter').onclick = () => {
+  const n = c(), nombre = $('repN').valueAsNumber, k = $('repSens').value, e = $('repPas').valueAsNumber;
+  if (!(Number.isInteger(nombre) && nombre >= 2 && nombre <= 100)) { direErreur('Le nombre doit être entre 2 et 100.'); return; }
+  if (k !== 'c' && !e) { direErreur('Indiquez un écart différent de 0.'); return; }
+  const m = centre(n); if (k === 'c' && Math.hypot(m[0], m[1]) < pas()) { direErreur("La pièce est au centre du tapis : éloignez-la d'abord."); return; }
+  const d = [0, 0, 0]; if (k !== 'c') d[k] = e;
+  agir((t) => T.repeter(t, n, nombre, k === 'c' ? null : d), { recadrer: true, choisir: n });
+};
+const tout = (k, deg) => { const n = c(); agir((t) => T.ensemble(t, Object.keys(resultat.pieces), k, deg), { recadrer: true, choisir: n }); };
+$('agrandir').onclick = () => { const v = $('toutTaille').valueAsNumber; if (!(v >= 1 && v <= 10000)) { direErreur('La taille doit être entre 1 et 10 000 %.'); return; } if (v !== 100) tout(v / 100, 0); };
+$('tournerTout').onclick = () => { const v = $('toutAngle').valueAsNumber; if (Number.isFinite(v) && v % 360) tout(0, v % 360); };
 $('dupliquer').onclick = () => { const n = c(), p = resultat.pieces[n], copie = T.nomLibre(texte, n), dx = Math.ceil((p.max[0] - p.min[0]) * 1.2 / pas()) * pas(); agir((t) => T.dupliquer(t, n, [dx, 0, 0])[0], { choisir: copie }); };
 $('supprimer').onclick = () => { const n = c(); agir((t) => T.supprimer(t, n)); };
 
@@ -228,7 +267,7 @@ $('appliquer').onclick = async () => {
 // --- Fichiers ---
 $('neufMm').onclick = () => { vue.choisir(null); poserTexte('', true); };
 $('neufM').onclick = () => { vue.choisir(null); poserTexte('units("m")\n', true); };
-for (const [f, titre] of [['figurine', 'Petit robot, 61 mm'], ['plaque', 'Plaque percée, 80 × 40 mm'], ['operateur', 'Opérateur Learn I/O, 1,75 m'], ['capteur', 'Cellule sur pied Learn I/O']]) {
+for (const [f, titre] of [['nain', 'Nain aventurier low-poly, 61 mm'], ['figurine', 'Petit robot, 61 mm'], ['plaque', 'Plaque percée, 80 × 40 mm'], ['operateur', 'Opérateur Learn I/O, 1,75 m'], ['capteur', 'Cellule sur pied Learn I/O']]) {
   const b = faire('button', {}, titre);
   b.onclick = async () => { try { const r = await fetch(`exemples/${f}.txt`); if (!r.ok) throw 0; vue.choisir(null); poserTexte(await r.text(), true); } catch { direErreur("L'exemple n'a pas pu être chargé."); } };
   $('exemples').append(faire('li', {}, b));
@@ -252,8 +291,14 @@ $('garder').onclick = () => {
 };
 document.querySelectorAll('[data-f]').forEach((b) => { b.onclick = () => enFile(async () => {
   const f = b.dataset.f; if (!texte.trim()) { direErreur('Rien à télécharger : le tapis est vide.'); return; }
+  let options;
+  if (f === 'js') {
+    const defaut = usine() ? +(resultat.max[2] - resultat.min[2]).toFixed(2) : 1.2, r = prompt('Hauteur dans le jeu, en mètres :', String(defaut).replace('.', ',')); if (r === null) return;
+    const hauteur = +r.replace(',', '.'); if (!(hauteur > 0 && hauteur <= 100)) { direErreur('La hauteur doit être entre 0 et 100 mètres.'); return; }
+    options = { hauteur, nom: $('nomFichier').value.trim() || 'piece' };
+  }
   try {
-    const octets = f === 'txt' ? texte : await lancer(texte, f);
+    const octets = f === 'txt' ? texte : await lancer(texte, f, options);
     const a = faire('a', { href: URL.createObjectURL(new Blob([octets])), download: ($('nomFichier').value.trim().replace(/[^\p{L}\p{N} ._-]/gu, '') || 'piece') + '.' + f });
     a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); direEtat();
   } catch (e) { direErreur(e.message); }

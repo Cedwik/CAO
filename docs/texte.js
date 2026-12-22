@@ -82,7 +82,20 @@ const sepDe = (src) => (/\n(\s*)\|/.exec(src) ? '\n' + /\n(\s*)\|/.exec(src)[1] 
 const apres = (src, m, op) => couper(src, m.a, m.a, sepDe(src) + op);
 
 // Indice du dernier morceau qui façonne la pièce (avant déplacements, rotations et couleur)
-function finForme(ms) { let i = ms.length - 1; while (i > 0 && (RANGEMENT.has(ms[i].op) || PLACEMENT.has(ms[i].op))) i--; return i; }
+function finForme(ms) {
+  let i = ms.length - 1;
+  while (i > 0 && (RANGEMENT.has(ms[i].op) || PLACEMENT.has(ms[i].op))) {
+    if (ms[i].op === 'rot' && ms[i - 1].op === 'extrude') break; // retour d'une extrusion de côté : fait partie de la forme
+    i--;
+  }
+  return i;
+}
+// Où insérer une opération : avant le déplacement final si la pièce est seulement déplacée, sinon à la fin.
+function endroit(ms) {
+  const f = deplacementFinal(ms), k = finForme(ms), nu = ms.slice(k + 1).every((m) => RANGEMENT.has(m.op));
+  if (f && f.i === k + 1) return { m: ms[k], v: f.v };
+  return { m: nu ? ms[k] : ms[ms.length - 1], v: [0, 0, 0] };
+}
 // Le déplacement final, s'il est écrit en nombres simples
 function deplacementFinal(ms) {
   let i = ms.length - 1;
@@ -147,11 +160,71 @@ export function rayonArrondi(src, bords) {
 // Trou traversant ; p = point touché, axe = x, y ou z, long = longueur du foret
 export function percer(t, nom, p, axe, r, long) {
   return changer(t, nom, (src) => {
-    const ms = morceaux(src), f = deplacementFinal(ms), k = finForme(ms);
-    const local = f && f.i === k + 1; // seulement déplacée : on perce avant le déplacement, pour que le trou suive
-    const q = local ? p.map((v, i) => v - f.v[i]) : p;
-    return apres(src, local ? ms[k] : ms[ms.length - 1], `cut(cyl(${nb(r)},${nb(long)}${axe === 'z' ? '' : ',axis=' + axe}),at=[(${q.map(nb).join(',')})])`);
+    const { m, v } = endroit(morceaux(src));
+    return apres(src, m, `cut(cyl(${nb(r)},${nb(long)}${axe === 'z' ? '' : ',axis=' + axe}),at=[(${p.map((x, i) => nb(x - v[i])).join(',')})])`);
   });
+}
+
+// Tire (d > 0) ou pousse (d < 0) les faces tournées vers un axe. Le moteur ne connaît que dessus et dessous :
+// pour un côté, on couche la pièce, on extrude, on la relève.
+const COTES = { '0+': ['0,-90,0', '0,90,0'], '0-': ['0,90,0', '0,-90,0'], '1+': ['90,0,0', '-90,0,0'], '1-': ['-90,0,0', '90,0,0'] };
+export function extruder(t, nom, axe, sens, d) {
+  return changer(t, nom, (src) => {
+    const ms = morceaux(src), { m } = endroit(ms), i = ms.indexOf(m), txt = (k) => (ms[k] ? src.slice(ms[k].de, ms[k].a) : '');
+    const c = COTES[axe + (sens > 0 ? '+' : '-')], face = axe === 2 && sens < 0 ? 'bottom' : 'top', k = c ? i - 1 : i;
+    // même face que la fois d'avant : on allonge au lieu d'empiler
+    if (ms[k] && ms[k].op === 'extrude' && ms[k].args.length === 2 && ms[k].args[0].txt === face && NOMBRE.test(ms[k].args[1].txt) && (!c || (txt(i) === `rot(${c[1]})` && txt(k - 1) === `rot(${c[0]})`))) {
+      const v = +ms[k].args[1].txt + d;
+      if (Math.abs(v) > 1e-6) return couper(src, ms[k].args[1].de, ms[k].args[1].a, nb(v));
+      return couper(src, ms[c ? k - 2 : k - 1].a, ms[i].a, '');
+    }
+    const op = `extrude(${face},${nb(d)})`;
+    return apres(src, m, c ? [`rot(${c[0]})`, op, `rot(${c[1]})`].join(sepDe(src)) : op);
+  });
+}
+
+// Coupe à la cote v de l'axe ; garder = -1 (dessous, gauche, devant), 1 (l'autre côté) ou 0 (les deux)
+export function trancher(t, nom, axe, v, garder) {
+  const moitie = (s, n, cote) => changer(s, n, (src) => {
+    const { m, v: dep } = endroit(morceaux(src)), dir = [0, 0, 0]; dir[axe] = -cote;
+    return apres(src, m, `bisect((${dir.join(',')}),${nb(-cote * (v - dep[axe]))})`);
+  });
+  if (garder) return moitie(t, nom, garder);
+  let n; [t, n] = dupliquer(t, nom, [0, 0, 0]);
+  return moitie(moitie(t, nom, -1), n, 1);
+}
+
+// Une opération présente au plus une fois (shell, subsurf) ; texte vide pour l'enlever
+export function regler(t, nom, op, texteOp) {
+  return changer(t, nom, (src) => {
+    const ms = morceaux(src), i = ms.findIndex((m, k) => k > 0 && m.op === op);
+    if (i > 0) return texteOp ? couper(src, ms[i].de, ms[i].a, texteOp) : couper(src, ms[i - 1].a, ms[i].a, '');
+    return texteOp ? apres(src, endroit(ms).m, texteOp) : src;
+  });
+}
+export const argument = (src, op, k) => { const m = morceaux(src).slice(1).find((x) => x.op === op); return m && m.args[k] ? m.args[k].txt : ''; };
+
+// En ligne : n exemplaires espacés de d. En cercle : autour du centre du tapis.
+export function repeter(t, nom, n, d) {
+  return changer(t, nom, (src) => {
+    const ms = morceaux(src);
+    return d ? apres(src, endroit(ms).m, `array(${n},(${d.map(nb).join(',')}))`) : apres(src, ms[ms.length - 1], `radial(${n},r=0)`);
+  });
+}
+
+// Agrandit (k) ou tourne autour de Z (deg) toutes les pièces d'un coup
+export function ensemble(t, liste, k, deg) {
+  for (const n of liste) {
+    const src = source(t, n).slice(n.length);
+    if (liste.some((x) => x !== n && new RegExp(`\\b${x}\\b(?!\\s*=)`).test(src.replace(/"[^"]*"/g, '')))) throw new Error(`« ${n} » est construite à partir d'une autre pièce visible : l'ensemble ne peut pas être transformé d'un coup.`);
+  }
+  for (const n of liste) t = changer(t, n, (src) => {
+    const ms = morceaux(src), m = ms[ms.length - 1], a = m.args.map((x) => +x.txt);
+    if (k && m.op === 'scale' && a.length === 3 && a[0] === a[1] && a[1] === a[2]) { const v = nb(a[0] * k); return couper(src, ...(v === '1' ? [ms[ms.length - 2].a, m.a, ''] : [m.de, m.a, `scale(${v},${v},${v})`])); }
+    if (deg && m.op === 'rot' && a.length === 3 && !a[0] && !a[1]) { const v = (a[2] + deg) % 360; return couper(src, ...(v ? [m.de, m.a, `rot(0,0,${nb(v)})`] : [ms[ms.length - 2].a, m.a, ''])); }
+    return apres(src, m, k ? `scale(${nb(k)},${nb(k)},${nb(k)})` : `rot(0,0,${nb(deg)})`);
+  });
+  return t;
 }
 
 // Dimensions modifiables, quand la forme de départ est écrite en nombres simples

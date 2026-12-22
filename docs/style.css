@@ -56,6 +56,12 @@ input[type=color]{width:100%;height:48px;padding:3px;border:1px solid var(--file
 .trio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:8px}
 .trio label{font-size:13px;color:var(--doux);display:flex;flex-direction:column;justify-content:space-between;gap:3px}
 .trio input{color:var(--encre);font-size:16px;font-variant-numeric:tabular-nums}
+details{margin:18px 0;border-top:1px solid var(--filet);border-bottom:1px solid var(--filet)}
+summary{min-height:48px;display:flex;align-items:center;gap:8px;font-weight:600;font-size:15px;cursor:pointer}
+summary::before{content:"+";width:16px;font-size:20px;font-weight:400;text-align:center}
+details[open]>summary::before{content:"−"}
+details[open]{padding-bottom:14px}
+.trio select{width:100%;color:var(--encre);font-size:16px}
 .liste{list-style:none;margin:0;padding:0;border:1px solid var(--filet);border-radius:8px;overflow:hidden}
 .liste:empty{display:none}
 .liste li{display:flex;align-items:center}

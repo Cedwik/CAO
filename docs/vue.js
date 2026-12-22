@@ -17,7 +17,7 @@ export function creerVue(boite, rappels) {
   const ctl = new OrbitControls(cam, rendu.domElement);
   ctl.maxPolarAngle = Math.PI * 0.96;
   const racine = new THREE.Group(); scene.add(racine);
-  let pieces = new Map(), bornes = {}, unite = 'mm', choisi = null, mode = 'choisir', pas = 1, tapis = null, cadre = null, demande = 0, trait = null;
+  let pieces = new Map(), bornes = {}, unite = 'mm', choisi = null, mode = 'choisir', pas = 1, tapis = null, cadre = null, demande = 0, trait = null, bloc = null;
 
   const dessiner = () => { if (!demande) demande = requestAnimationFrame(() => { demande = 0; rendu.render(scene, cam); }); };
   ctl.addEventListener('change', dessiner);
@@ -97,10 +97,24 @@ export function creerVue(boite, rappels) {
   const caler = (v) => Math.round(v / pas) * pas;
   let geste = null; const doigts = new Set();
 
+  // Extruder : le doigt glisse le long de la droite qui sort de la face
+  const direction = (g) => { const d = [0, 0, 0]; d[g.axe] = g.sens; return new THREE.Vector3(d[0], d[2], -d[1]); };
+  function tirer(e, g) {
+    viser(e); const D = direction(g), R = rayon.ray.direction, w = g.t.point.clone().sub(rayon.ray.origin), b = D.dot(R);
+    return 1 - b * b < 0.01 ? g.d : caler((b * R.dot(w) - D.dot(w)) / (1 - b * b));
+  }
+  function finBloc() { if (bloc) { scene.remove(bloc); bloc.geometry.dispose(); bloc.material.dispose(); bloc = null; } }
+  function montrerBloc(g) {
+    finBloc(); if (!g.d) { dessiner(); return; }
+    const p = bornes[g.t.nom], a = [...p.min], b = [...p.max], f = g.point[g.axe];
+    a[g.axe] = Math.min(f, f + g.sens * g.d); b[g.axe] = Math.max(f, f + g.sens * g.d);
+    bloc = new THREE.Mesh(new THREE.BoxGeometry(b[0] - a[0], b[2] - a[2], b[1] - a[1]), new THREE.MeshBasicMaterial({ color: g.d > 0 ? JAUNE : 0xff5a3c, transparent: true, opacity: 0.45, depthTest: false }));
+    bloc.position.set((a[0] + b[0]) / 2, (a[2] + b[2]) / 2, -(a[1] + b[1]) / 2); bloc.renderOrder = 8; scene.add(bloc); dessiner();
+  }
   function finTrait() { if (trait) { scene.remove(trait); trait.geometry.dispose(); trait.material.dispose(); trait = null; } }
   function annulerGeste() {
     if (geste && geste.obj) geste.obj.position.copy(geste.base);
-    finTrait(); geste = null; ctl.enabled = true; encadrer();
+    finTrait(); finBloc(); geste = null; ctl.enabled = true; encadrer();
   }
   const el = rendu.domElement;
   el.addEventListener('pointerdown', (e) => {
@@ -109,7 +123,11 @@ export function creerVue(boite, rappels) {
     if (e.button) return;
     const t = toucher(e);
     geste = { x: e.clientX, y: e.clientY, t, id: e.pointerId };
-    if (mode === 'tracer') { const p = auSol(e, 0); if (p) { geste.pts = [[p.x, -p.z]]; ctl.enabled = false; } } else if (mode === 'choisir' && t && t.nom === choisi) {
+    if (mode === 'tracer') { const p = auSol(e, 0); if (p) { geste.pts = [[p.x, -p.z]]; ctl.enabled = false; } } else if (mode === 'extruder' && t) {
+      const n = [t.normale.x, -t.normale.z, t.normale.y], axe = n.map(Math.abs).indexOf(Math.max(...n.map(Math.abs)));
+      if (Math.abs(n[axe]) < 0.95) { geste = null; rappels.incline(); return; }
+      Object.assign(geste, { axe, sens: Math.sign(n[axe]), d: 0, face: true, point: [t.point.x, -t.point.z, t.point.y] }); ctl.enabled = false;
+    } else if (mode === 'choisir' && t && t.nom === choisi) {
       geste.obj = pieces.get(choisi); geste.base = geste.obj.position.clone(); geste.h = t.point.y; geste.depart = t.point.clone(); geste.d = [0, 0]; ctl.enabled = false;
     }
     if (!ctl.enabled) el.setPointerCapture(e.pointerId);
@@ -118,6 +136,7 @@ export function creerVue(boite, rappels) {
     if (!geste || geste.id !== e.pointerId) return;
     if (Math.hypot(e.clientX - geste.x, e.clientY - geste.y) > 6) geste.bouge = true;
     if (!geste.bouge) return;
+    if (geste.face) { geste.d = tirer(e, geste); montrerBloc(geste); rappels.longueur(geste.d); return; }
     if (geste.pts) {
       const p = auSol(e, 0); if (!p) return;
       geste.pts.push([p.x, -p.z]); finTrait();
@@ -136,6 +155,7 @@ export function creerVue(boite, rappels) {
     if (e.type === 'pointercancel') { annulerGeste(); return; }
     geste = null; ctl.enabled = true;
     if (g.pts) { finTrait(); dessiner(); if (g.bouge) rappels.trace(g.pts); return; }
+    if (g.face) { finBloc(); dessiner(); if (!g.bouge || g.d) rappels.extrude(g.t.nom, g.axe, g.sens, g.bouge ? g.d : null); return; }
     if (g.bouge) { if (g.obj && (g.d[0] || g.d[1])) rappels.deplace(choisi, [...g.d, 0]); return; }
     if (mode === 'percer') {
       if (!g.t) return;

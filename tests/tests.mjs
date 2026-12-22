@@ -8,6 +8,7 @@ const moteur = await loadSculta(fs.readFileSync(new URL('../docs/vendor/sculta/s
 const f = (t) => fabriquer(moteur, t);
 let n = 0;
 const essai = (nom, fn) => { try { fn(); n++; } catch (e) { console.error('ÉCHEC', nom, '\n', e); process.exitCode = 1; } };
+const vol = (s, n = 'a') => { const x = moteur.createSession(); const v = x.eval(s, { unit: 'mm' }).parts[n].volume; x.free(); return v; };
 const pres = (a, b, tol = 0.02) => a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) < tol, `${a} != ${b}`));
 
 const B = '# note\na = box(20,20,10) | move(0,0,5) | color(1,0,0) # fin\nb = sphere(4)\n  | move(30,0,4)\n';
@@ -31,9 +32,39 @@ essai('arrondir', () => {
 });
 essai('percer', () => {
   let t = T.percer(B, 'a', [5, 5, 5], 'z', 2, 20); assert.match(t, /cut\(cyl\(2,20\),at=\[\(5,5,0\)\]\) \| move/);
-  const vol = (s) => { const x = moteur.createSession(); const v = x.eval(s, { unit: 'mm' }).parts.a.volume; x.free(); return v; };
   assert.ok(Math.abs(vol(B) - vol(t) - Math.PI * 40) < 2);
   t = T.percer(T.tourner(B, 'a', 2, 45, [0, 0, 5]), 'a', [0, 0, 5], 'x', 2, 60); f(t); assert.ok(vol(t) < 4000);
+});
+essai('extruder chaque face', () => {
+  for (const [axe, sens] of [[0, 1], [0, -1], [1, 1], [1, -1], [2, 1], [2, -1]]) {
+    let t = T.extruder(B, 'a', axe, sens, 4); const p = f(t).pieces.a, min = [-10, -10, 0], max = [10, 10, 10];
+    if (sens > 0) max[axe] += 4; else min[axe] -= 4; pres(p.min, min); pres(p.max, max);
+    t = T.extruder(t, 'a', axe, sens, -2); assert.equal((t.match(/extrude/g) || []).length, 1); assert.ok(Math.abs(vol(t) - 4000 - 2 * (axe === 2 ? 400 : 200)) < 0.1);
+    assert.equal(T.extruder(t, 'a', axe, sens, -2), B);
+    f(T.arrondir(T.extruder(B, 'a', axe, sens, 4), 'a', 'vertical', 1)); f(T.percer(t, 'a', [0, 0, 5], 'z', 2, 30));
+  }
+  pres(f(T.extruder(T.tourner(B, 'a', 0, 90, [0, 0, 5]), 'a', 1, 1, 3)).pieces.a.max, [10, 8, 15]);
+});
+essai('trancher', () => {
+  let t = T.trancher(B, 'a', 0, 4, -1); pres(f(t).pieces.a.max, [4, 10, 10]);
+  t = T.trancher(B, 'a', 2, 3, 1); pres(f(t).pieces.a.min, [-10, -10, 3]);
+  t = T.trancher(B, 'a', 1, 2, 0); assert.ok(Math.abs(vol(t) + vol(t, 'a1') - 4000) < 0.1); pres(f(t).pieces.a1.min, [-10, 2, 0]);
+});
+essai('évider, adoucir, enlever', () => {
+  let t = T.regler(B, 'a', 'shell', 'shell(2,open_top=true)'); assert.ok(vol(t) < 2500); assert.equal(T.argument(T.source(t, 'a'), 'shell', 0), '2');
+  assert.equal(T.regler(t, 'a', 'shell', ''), B); f(T.regler(B, 'a', 'subsurf', 'subsurf(levels=3)'));
+});
+essai('répéter', () => { pres(f(T.repeter(B, 'a', 3, [25, 0, 0])).pieces.a.max, [60, 10, 10]); pres(f(T.repeter(B, 'b', 4)).pieces.b.min, [-34, -34, 0], 0.1); });
+essai('ensemble', () => {
+  let t = T.ensemble(B, ['a', 'b'], 2, 0); pres(f(t).pieces.b.max, [68, 8, 16], 0.1); assert.equal(T.ensemble(t, ['a', 'b'], 0.5, 0), B);
+  t = T.ensemble(B, ['a', 'b'], 0, 90); pres(f(t).pieces.b.max, [4, 34, 8], 0.1); assert.equal(T.ensemble(t, ['a', 'b'], 0, -90), B);
+  assert.throws(() => T.ensemble('a = box(1,1,1)\nb = a | move(3,0,0)\n', ['a', 'b'], 2, 0), /autre pièce/);
+});
+essai('format de la ferme', () => {
+  const w = {}, js = new TextDecoder().decode(exporter(moteur, fs.readFileSync(new URL('../docs/exemples/nain.txt', import.meta.url), 'utf8'), 'js', { nom: 'nain', hauteur: 1.2 }));
+  new Function('window', js)(w); const o = w.MODELES_CAO.nain, y = o.pieces.flatMap((p) => p.p.filter((_, i) => i % 3 === 1));
+  assert.ok(Math.min(...y) === 0 && Math.abs(Math.max(...y) - 1.2) < 0.002); assert.ok(o.pieces.every((p) => p.c.length === 3 && Math.max(...p.i) < p.p.length / 3));
+  assert.equal(o.pieces.reduce((n, p) => n + p.i.length / 3, 0), f(fs.readFileSync(new URL('../docs/exemples/nain.txt', import.meta.url), 'utf8')).triangles);
 });
 essai('couleur', () => assert.match(T.colorer(B, 'a', [0, 0.5, 1]), /color\(0,\.5,1\) # fin/));
 essai('dupliquer, supprimer, renommer', () => {

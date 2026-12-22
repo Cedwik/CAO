@@ -302,13 +302,38 @@ export function combiner(t, a, b, op) {
   return changer(t, a, (src) => { const ms = morceaux(src); return apres(src, ms[ms.length - 1], `${op}(${cache})`); });
 }
 
-// Réponse d'une IA : bloc de code éventuel, lignes nouvelles ou changées, « del nom » pour supprimer
-export function fusionner(t, reponse) {
+// Retouche courte : « gilet | color(.7,.2,.1) | move(0,0,2) ». scale et rot se font autour de la pièce.
+const SUR_FORME = new Set(['inset', 'smooth', 'flat']);
+const vecteur = (m, d) => (m.args.length === 1 && NOMBRE.test(m.args[0].txt) && d === undefined ? Array(3).fill(+m.args[0].txt) : m.args.length === 3 && m.args.every((x) => NOMBRE.test(x.txt)) ? m.args.map((x) => +x.txt) : null);
+function retoucher(t, nom, ops, bornes) {
+  const src = `${nom} = 0 | ${ops}`, b = bornes[nom];
+  for (const m of morceaux(src).slice(1)) {
+    const op = src.slice(m.de, m.a), fin = () => { t = changer(t, nom, (x) => { const ms = morceaux(x); return apres(x, ms[ms.length - 1], op); }); };
+    if (!m.op) throw new Error(`Retouche illisible : ${op.slice(0, 60)}`);
+    const v = vecteur(m), n = m.args.slice(0, 3).map((x) => +x.txt), arete = m.args[0] && m.args[0].txt.replace(/["']/g, '');
+    if (m.op === 'color' && n.length === 3 && n.every(Number.isFinite)) t = colorer(t, nom, n);
+    else if (m.op === 'move' && v) { t = deplacer(t, nom, v); if (b) for (const k of ['min', 'max']) b[k] = b[k].map((x, i) => x + v[i]); } else if (m.op === 'scale' && v && b) {
+      const c = [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, b.min[2]]; // le dessous ne bouge pas
+      fin(); t = deplacer(t, nom, c.map((x, i) => x * (1 - v[i])));
+      for (const k of ['min', 'max']) b[k] = b[k].map((x, i) => c[i] + (x - c[i]) * v[i]);
+    } else if (m.op === 'rot' && v && b) v.forEach((deg, i) => { if (deg) t = tourner(t, nom, i, deg, b.min.map((x, k) => (x + b.max[k]) / 2)); });
+    else if (m.op === 'bevel' && /^\w+$/.test(arete) && morceaux(source(t, nom)).some((x, k) => k && x.op === 'bevel' && x.args[0].txt.replace(/["']/g, '') === arete)) t = arrondir(t, nom, arete, n[1]);
+    else if (m.op === 'bevel' || m.op === 'shell' || m.op === 'subsurf') t = m.op === 'bevel' ? changer(t, nom, (x) => apres(x, endroit(morceaux(x)).m, op)) : regler(t, nom, m.op, op);
+    else if (SUR_FORME.has(m.op)) t = changer(t, nom, (x) => apres(x, endroit(morceaux(x)).m, op));
+    else fin(); // add, cut, extrude… : dans le repère du tapis
+  }
+  return t;
+}
+
+// Réponse d'une IA : bloc de code éventuel, lignes nouvelles ou changées, retouches courtes, « del nom » pour supprimer
+export function fusionner(t, reponse, pieces = {}) {
   const blocs = [...reponse.matchAll(/```[^\n]*\n([\s\S]*?)```/g)].map((m) => m[1]);
-  const r = (blocs.length ? blocs.join('\n') : reponse).replace(/\r/g, '');
+  const r = (blocs.length ? blocs.join('\n') : reponse).replace(/\r/g, ''), bornes = structuredClone(pieces);
   const bilan = { ajoutees: 0, changees: 0, supprimees: 0 };
-  const ins = lire(r);
-  if (!ins.some((s) => s.nom || /^(del\b|units\s*\(|group\s*\()/.test(r.slice(s.de, s.a)))) throw new Error('Aucune ligne « nom = forme » trouvée dans la réponse.');
+  const COURT = /^([A-Za-z_]\w*)\s*(?:\|\s*|\s)([a-z_]\w*\s*\([\s\S]*)$/;
+  const ins = lire(r), connus = new Set(noms(t)); ins.forEach((s) => { if (s.nom) connus.add(s.nom); });
+  const court = (src) => { const m = COURT.exec(src); return m && m[1] !== 'del' && connus.has(m[1]) ? m : null; };
+  if (!ins.some((s) => { const src = r.slice(s.de, s.a); return s.nom || court(src) || /^(del\b|units\s*\(|group\s*\()/.test(src); })) throw new Error('Aucune ligne « nom = forme » trouvée dans la réponse.');
   const vus = new Set();
   for (const s of ins) {
     const src = r.slice(s.de, s.a), del = /^del\b[\s("']*(\w+)[\s)"']*$/.exec(src);
@@ -322,11 +347,37 @@ export function fusionner(t, reponse) {
       const x = lire(t).find((y) => t.slice(y.de, y.a).replace(/\s/g, '').startsWith(`group("${g[1]}"`));
       t = x ? couper(t, x.de, x.a, src) : ajouter(t, src); continue;
     }
-    if (!s.nom) { if (!t.includes(src)) t = ajouter(t, src); continue; }
-    if (!vus.has(s.nom) && trouver(t, s.nom)) { if (source(t, s.nom) !== src) { t = changer(t, s.nom, () => src); bilan.changees++; } } else { t = ajouter(t, src); bilan.ajoutees++; }
+    if (!s.nom) {
+      const c = court(src);
+      if (c) { t = retoucher(t, c[1], c[2], bornes); bilan.changees++; } else if (!t.includes(src)) t = ajouter(t, src);
+      continue;
+    }
+    if (!vus.has(s.nom) && trouver(t, s.nom)) { if (source(t, s.nom) !== src) { t = changer(t, s.nom, () => src); delete bornes[s.nom]; bilan.changees++; } } else { t = ajouter(t, src); bilan.ajoutees++; }
     vus.add(s.nom);
   }
   return [t, bilan];
+}
+
+// Ce qui a changé entre deux textes, sous la forme qu'une IA comprend (lignes nouvelles ou changées, del)
+export function differences(avant, apres_) {
+  const ins = (t) => lire(t).map((s) => ({ nom: s.nom, src: t.slice(s.de, s.a) }));
+  const A = new Set(ins(avant).map((s) => s.src)), reste = new Set(noms(apres_));
+  return [...ins(apres_).filter((s) => !A.has(s.src)).map((s) => s.src), ...[...new Set(noms(avant))].filter((n) => !reste.has(n)).map((n) => 'del ' + n)].join('\n');
+}
+
+// Le guide à la carte : la base toujours, les autres parties seulement si le sujet s'y prête
+const SUJETS = {
+  FIGURINE: /figurin|personnag|bonhomme|perso\b|nain|elfe|héros|heros|fermi|robot|monstre|dragon|statu|t[êe]te|visage|casque|chapeau|barbe|chien|chat|cheval|vache|animal|animaux|oiseau|poule|low.?poly|poly\b|flat\(\)/i,
+  MOBILE: /mobile|articul|anim[ée]r?\b|bouge|marche(r|nt)?\b|ferme de th|group\(/i,
+  'LEARN I/O': /learn|usine|convoyeur|capteur|automate|v[ée]rin|citerne|units\("m"\)/i,
+};
+export function guidePour(guide, sujet) {
+  const pris = [];
+  const texte = guide.split('\n').filter((l) => {
+    const k = Object.keys(SUJETS).find((x) => l.startsWith(x + ':')); if (!k) return true;
+    const oui = SUJETS[k].test(sujet) || (k === 'FIGURINE' && SUJETS.MOBILE.test(sujet)); if (oui) pris.push(k); return oui;
+  }).join('\n');
+  return [texte, pris];
 }
 
 // Simplifie un tracé au doigt (Douglas-Peucker)

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self'; img-src 'self' data:; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self' http://localhost:1234; img-src 'self' data:; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="description" content="Dessin 3D par texte, à la souris ou au doigt, seul ou avec une IA.">
 <title>CAO : dessin 3D avec une IA</title>
@@ -104,13 +104,21 @@
   <div class="page" id="p-ia" role="tabpanel">
     <h2><label for="demande">1. Votre demande</label></h2>
     <textarea id="demande" rows="3" maxlength="4000" placeholder="Ajoute un casque au robot"></textarea>
-    <label class="ligne case"><input type="checkbox" id="avecGuide" checked> Joindre le guide (au premier message seulement)</label>
+    <label class="ligne case"><input type="checkbox" id="nouvelle" checked> Nouvelle conversation : joindre le guide et la pièce</label>
     <button id="copier" class="large fort">Copier pour l'IA</button>
     <p class="aide" id="poids"></p>
     <h2><label for="reponse">2. Sa réponse</label></h2>
     <textarea id="reponse" class="code" rows="5" spellcheck="false" autocapitalize="off" maxlength="100000" placeholder="Collez ici la réponse entière"></textarea>
     <button id="appliquer" class="large fort">Appliquer la réponse</button>
-    <p class="aide">L'IA ne renvoie que les lignes changées. Le reste de la pièce ne bouge pas.</p>
+    <p class="aide">L'IA ne renvoie que ce qui change. Le reste de la pièce ne bouge pas.</p>
+    <details id="locale"><summary>IA locale (LM Studio)</summary>
+      <p class="aide">Pour un ordinateur où LM Studio tourne. Votre demande ci-dessus lui est envoyée directement, et rien ne sort du PC. Dans LM Studio, lancez le serveur, activez CORS et « Require Authentication », puis créez un jeton.</p>
+      <label class="ligne">Jeton <input id="jeton" type="password" autocomplete="off" spellcheck="false" maxlength="400"></label>
+      <button id="relier">Relier</button>
+      <div id="relie" hidden><label class="ligne">Modèle <select id="modele"></select></label>
+        <button id="demander" class="large fort">Demander à l'IA locale</button><button id="arreter" class="large" hidden>Arrêter</button></div>
+      <p class="aide" id="etatLocal" role="status">Le jeton reste en mémoire tant que cette page est ouverte ; il n'est jamais enregistré.</p>
+    </details>
   </div>
 
   <div class="page" id="p-fichiers" role="tabpanel">

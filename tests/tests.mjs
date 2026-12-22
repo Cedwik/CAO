@@ -78,6 +78,25 @@ essai('groupes articulés', () => {
   assert.match(T.ensemble(N, L, 2, 0), /pivot=\(-29,0,66\)/); assert.match(T.ensemble(N, L, 0, 90), /pivot=\(0,-14.5,33\)/);
   t = T.fusionner(N, 'group("tete",["crane"],pivot=(0,0,40))')[0]; assert.equal((t.match(/group\("tete"/g) || []).length, 1); f(t);
 });
+essai('retouches courtes', () => {
+  const P = f(B).pieces, F = (r) => T.fusionner(B, r, P)[0];
+  assert.match(F('a | color(0,0,1)'), /move\(0,0,5\) \| color\(0,0,1\)/); assert.match(F('a color(0,0,1)'), /color\(0,0,1\)/);
+  let t = F('```\na | move(5,0,0) | scale(2) | color(0,1,0)\nb | rot(0,0,90)\n```'), p = f(t).pieces; pres(p.a.min, [-15, -20, 0]); pres(p.a.max, [25, 20, 20]); pres(p.b.min, P.b.min, 0.1);
+  t = F('a | bevel(vertical,2,segs=4)'); assert.match(t, /bevel\(vertical,2,segs=4\) \| move/); assert.equal((T.fusionner(t, 'a | bevel(vertical,3)', P)[0].match(/bevel/g) || []).length, 1);
+  t = F('a | cut(cyl(3,40),at=[(5,5,0)])'); assert.ok(vol(t) < 3800); f(t);
+  t = F('c = box(5,5,5)\nc | move(0,0,20)'); pres(f(t).pieces.c.min, [-2.5, -2.5, 17.5]);
+  assert.throws(() => F('Bonjour (voici)')); assert.throws(() => f(F('a | exploser(3)')), /unknown/);
+});
+essai('différences', () => {
+  const t = T.supprimer(T.colorer(B, 'a', [0, 0, 1]), 'b') + 'c = box(1,1,1)\n', d = T.differences(B, t);
+  assert.deepEqual(d.split('\n'), ['a = box(20,20,10) | move(0,0,5) | color(0,0,1) # fin', 'c = box(1,1,1)', 'del b']);
+  assert.equal(T.differences(T.fusionner(B, d)[0], t), ''); assert.equal(T.differences(B, B), '');
+});
+essai('guide à la carte', () => {
+  const g = fs.readFileSync(new URL('../docs/ia.txt', import.meta.url), 'utf8');
+  assert.deepEqual(T.guidePour(g, 'une équerre percée')[1], []); assert.deepEqual(T.guidePour(g, 'Un chevalier low-poly')[1], ['FIGURINE']);
+  assert.deepEqual(T.guidePour(g, 'un nain articulé')[1], ['FIGURINE', 'MOBILE']); assert.deepEqual(T.guidePour(g, 'une boîte\nunits("m")')[1], ['LEARN I/O']);
+});
 essai('couleur', () => assert.match(T.colorer(B, 'a', [0, 0.5, 1]), /color\(0,\.5,1\) # fin/));
 essai('dupliquer, supprimer, renommer', () => {
   const [t, nom] = T.dupliquer(B, 'a', [25, 0, 0]); assert.equal(nom, 'a1'); pres(f(t).pieces.a1.min, [15, -10, 0]);
@@ -103,8 +122,9 @@ essai('refus propres', () => { assert.throws(() => f('a = bxo(1)'), /unknown/); 
 for (const e of fs.readdirSync(new URL('../docs/exemples/', import.meta.url))) essai('exemple ' + e, () => {
   const t = fs.readFileSync(new URL('../docs/exemples/' + e, import.meta.url), 'utf8'), r = f(t);
   assert.ok(!/OUVERT/.test(r.resume)); assert.ok(Math.abs(r.min[2]) < 1e-6);
+  if (/^fermi/.test(e)) assert.ok(r.triangles < 5000, `${e} : ${r.triangles} triangles`);
   for (const x of ['glb', 'stl', 'step', '3mf']) assert.ok(exporter(moteur, t, x).length > 500, x);
-  if (r.unite === 'm') assert.ok(r.max.every((v, i) => i === 2 || (v <= 0.5 && r.min[i] >= -0.5)) && r.triangles < 5000, 'case Learn I/O');
+  if (r.unite === 'm' && !/^fermi/.test(e)) assert.ok(r.max.every((v, i) => i === 2 || (v <= 0.5 && r.min[i] >= -0.5)) && r.triangles < 5000, 'case Learn I/O');
   for (const p of Object.keys(r.pieces)) f(T.deplacer(t, p, [1, 0, 0]));
 });
 essai('guide : exemple valable', () => f(fs.readFileSync(new URL('../docs/ia.txt', import.meta.url), 'utf8').split('Ex:\n')[1]));

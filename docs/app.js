@@ -1,5 +1,6 @@
 import * as T from './texte.js';
 import { creerVue } from './vue.js';
+import { modeles, dessiner } from './locale.js';
 
 const $ = (id) => document.getElementById(id), MAX = 100000;
 const faire = (balise, props = {}, ...enfants) => { const e = Object.assign(document.createElement(balise), props); e.append(...enfants); return e; };
@@ -19,7 +20,7 @@ function lancer(code, format, options) {
   });
 }
 let file = Promise.resolve();
-const enFile = (f) => (file = file.then(f, f));
+const enFile = (f) => { const p = file.then(f); file = p.catch(() => {}); return p; };
 
 // --- État : le texte est la seule source ---
 let texte = '', resultat = { unite: 'mm', pieces: {} }, erreur = '', avant = [], suite = [];
@@ -235,39 +236,88 @@ const reprendreFrappe = () => { if (attente) { clearTimeout(attente); attente = 
 $('texte').oninput = () => { clearTimeout(attente); attente = setTimeout(reprendreFrappe, 450); };
 
 // --- IA ---
-let guide = '';
-fetch('ia.txt').then((r) => (r.ok ? r.text() : '')).then((g) => { guide = g; poids(); }).catch(() => {});
+let guide = '', connu = null; // connu : le texte que l'IA de la conversation en cours a déjà lu
+fetch('ia.txt').then((r) => (r.ok ? r.text() : '')).then((g) => { guide = g.trim(); poids(); }).catch(() => {});
+const demande = () => $('demande').value.trim() || (erreur ? 'corrige' : 'propose une piece');
+const signaler = () => (erreur ? ['ERREUR A CORRIGER: ' + erreur.replace(/; accepted:[\s\S]*/, '').slice(0, 300)] : []);
 function messageIA() {
-  const l = [];
-  if ($('avecGuide').checked && guide) l.push(guide.trim());
-  if (texte.trim()) l.push('PIECE ACTUELLE:\n' + texte.trim());
-  if (erreur) l.push('ERREUR A CORRIGER: ' + erreur.replace(/; accepted:[\s\S]*/, '').slice(0, 300));
-  l.push('DEMANDE: ' + ($('demande').value.trim() || (erreur ? 'corrige' : 'propose une piece')));
-  return l.join('\n\n');
+  const l = []; let joint = [];
+  const neuve = $('nouvelle').checked || connu === null;
+  if (neuve && guide) { const [g, pris] = T.guidePour(guide, demande() + '\n' + texte); l.push(g); joint = pris; }
+  const change = neuve ? '' : T.differences(connu, texte);
+  if (texte.trim() && (neuve || change.length > texte.length)) l.push('PIECE ACTUELLE:\n' + texte.trim());
+  else if (change) l.push("J'AI CHANGE:\n" + change);
+  l.push(...signaler(), 'DEMANDE: ' + demande());
+  return [l.join('\n\n'), neuve, joint];
 }
-const poids = () => { $('poids').textContent = `Message d'environ ${Math.max(10, Math.round(messageIA().length / 25) * 10).toLocaleString('fr-BE')} tokens.`; };
-$('demande').oninput = $('avecGuide').onchange = poids;
+const poids = () => {
+  const [m, neuve, joint] = messageIA(), n = Math.max(10, Math.round(m.length / 25) * 10).toLocaleString('fr-BE');
+  $('poids').textContent = `Message d'environ ${n} tokens` + (neuve ? `, guide compris${joint.length ? ' avec : ' + joint.map((x) => ({ FIGURINE: 'figurines', MOBILE: 'parties mobiles' }[x] || 'Learn I/O')).join(', ') : ''}.` : ", à coller dans la même conversation.");
+};
+$('demande').oninput = $('nouvelle').onchange = poids;
 $('copier').onclick = async () => {
-  const m = messageIA(), b = $('copier'), titre = "Copier pour l'IA";
+  const [m] = messageIA(), b = $('copier'), titre = "Copier pour l'IA";
   try { await navigator.clipboard.writeText(m); } catch {
     const z = faire('textarea', { value: m }); document.body.append(z); z.select(); const ok = document.execCommand('copy'); z.remove();
     if (!ok) { direErreur('La copie a été refusée par le navigateur.'); return; }
   }
   b.textContent = 'Copié'; setTimeout(() => { b.textContent = titre; }, 1500);
-  $('avecGuide').checked = false; poids();
+  connu = texte; $('nouvelle').checked = false; poids();
 };
+const accord = (n, mot) => `${n} ${mot}${n > 1 ? 's' : ''}`;
+const direBilan = (r) => { $('etat').textContent += ` · ${accord(r.ajoutees, 'ajoutée')}, ${accord(r.changees, 'changée')}, ${accord(r.supprimees, 'supprimée')}`; };
 $('appliquer').onclick = async () => {
   let t, r; reprendreFrappe();
   await file;
-  try { [t, r] = T.fusionner(texte, $('reponse').value); } catch (e) { direErreur(e.message); return; }
-  const ok = await poserTexte(t, true);
-  if (ok) { $('reponse').value = ''; $('demande').value = ''; poids(); $('etat').textContent += ` · ${r.ajoutees} ajoutée${r.ajoutees > 1 ? 's' : ''}, ${r.changees} changée${r.changees > 1 ? 's' : ''}, ${r.supprimees} supprimée${r.supprimees > 1 ? 's' : ''}`; }
+  try { [t, r] = T.fusionner(texte, $('reponse').value, resultat.pieces); } catch (e) { direErreur(e.message); return; }
+  const avantReponse = texte, ok = await poserTexte(t, true);
+  if (connu === avantReponse) connu = texte; // l'IA connaît ses propres changements
+  if (ok) { $('reponse').value = ''; $('demande').value = ''; direBilan(r); }
+  poids();
+};
+
+// --- IA locale ---
+let arret = null, jeton = '';
+const direLocal = (m) => { $('etatLocal').textContent = m; };
+$('relier').onclick = async () => {
+  $('relier').disabled = true; direLocal('Connexion à LM Studio…');
+  try {
+    const j = $('jeton').value.trim(), l = await modeles(j); jeton = j; $('jeton').value = '';
+    $('modele').replaceChildren(...l.map((n) => new Option(n, n))); $('relie').hidden = false; direLocal('Relié. Écrivez votre demande plus haut.');
+  } catch (e) { jeton = ''; $('relie').hidden = true; direLocal(e.message); }
+  $('relier').disabled = false;
+};
+$('arreter').onclick = () => arret?.abort();
+$('demander').onclick = async () => {
+  reprendreFrappe(); await file;
+  if (!$('demande').value.trim() && !erreur) { direLocal('Écrivez d\'abord votre demande, en haut de cet onglet.'); $('demande').focus(); return; }
+  arret = new AbortController(); $('demander').hidden = true; $('arreter').hidden = false;
+  const depart = texte, debut = Date.now(), reponses = [];
+  let brouillon = texte, pieces = resultat.pieces;
+  try {
+    const r = await dessiner({
+      jeton, modele: $('modele').value, signal: arret.signal,
+      guide: T.guidePour(guide, demande() + '\n' + texte)[0],
+      message: [...(texte.trim() ? ['PIECE ACTUELLE:\n' + texte.trim()] : []), ...signaler(), 'DEMANDE: ' + demande()].join('\n\n'),
+      avance: (n, recu, pense) => direLocal(`${n > 1 ? `Correction, essai ${n} sur 3 : ` : ''}${pense ? "l'IA réfléchit" : "l'IA écrit"}, ${recu} tokens, ${Math.round((Date.now() - debut) / 1000)} s`),
+      essayer: async (reponse) => {
+        const [t, bilan] = T.fusionner(brouillon, reponse, pieces); brouillon = t; reponses.push(reponse);
+        const x = await enFile(() => lancer(t)); pieces = x.pieces; return { bilan };
+      },
+    });
+    await file;
+    // si vous avez dessiné entre-temps, votre travail est gardé et la réponse s'y ajoute
+    const final = texte === depart ? brouillon : reponses.reduce((t, x) => T.fusionner(t, x, resultat.pieces)[0], texte);
+    if (await poserTexte(final, true)) { $('demande').value = ''; direLocal(`Terminé en ${Math.round((Date.now() - debut) / 1000)} s${r.essais > 1 ? `, après ${r.essais} essais` : ''}.`); }
+    poids();
+  } catch (e) { direLocal(e.name === 'AbortError' ? 'Arrêté. Votre pièce n\'a pas changé.' : e.message); }
+  arret = null; $('demander').hidden = false; $('arreter').hidden = true;
 };
 
 // --- Fichiers ---
 $('neufMm').onclick = () => { vue.choisir(null); poserTexte('', true); };
 $('neufM').onclick = () => { vue.choisir(null); poserTexte('units("m")\n', true); };
-for (const [f, titre] of [['nain', 'Nain aventurier low-poly, 61 mm'], ['figurine', 'Petit robot, 61 mm'], ['plaque', 'Plaque percée, 80 × 40 mm'], ['operateur', 'Opérateur Learn I/O, 1,75 m'], ['capteur', 'Cellule sur pied Learn I/O']]) {
+for (const [f, titre] of [['fermier', 'Fermier, 2,40 m'], ['fermiere', 'Fermière, 2,40 m'], ['nain', 'Nain aventurier low-poly, 61 mm'], ['figurine', 'Petit robot, 61 mm'], ['plaque', 'Plaque percée, 80 × 40 mm'], ['operateur', 'Opérateur Learn I/O, 1,75 m'], ['capteur', 'Cellule sur pied Learn I/O']]) {
   const b = faire('button', {}, titre);
   b.onclick = async () => { try { const r = await fetch(`exemples/${f}.txt`); if (!r.ok) throw 0; vue.choisir(null); poserTexte(await r.text(), true); } catch { direErreur("L'exemple n'a pas pu être chargé."); } };
   $('exemples').append(faire('li', {}, b));

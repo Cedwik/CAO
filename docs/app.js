@@ -1,5 +1,6 @@
 import * as T from './texte.js';
 import { creerVue } from './vue.js';
+import { viser, COTES_PULL } from './maillage.js';
 import { SERVEURS, modeles, dessiner } from './locale.js';
 
 const $ = (id) => document.getElementById(id), MAX = 100000;
@@ -24,7 +25,9 @@ const enFile = (f) => { const p = file.then(f); file = p.catch(() => {}); return
 
 // --- État : le texte est la seule source ---
 let texte = '', resultat = { unite: 'mm', pieces: {} }, erreur = '', ecarts = [], sain = '', avant = [], suite = [];
-const vue = creerVue($('vue'), { choisi: () => { montrerPiece(); if (vue.choisi()) ouvrirOnglet('piece'); }, deplace: (n, d) => agir((t) => T.deplacer(t, n, d)), perce, trace, extrude,
+const vue = creerVue($('vue'), { choisi: () => { montrerPiece(); enFile(() => chargerPoints()); if (vue.choisi()) ouvrirOnglet('piece'); }, deplace: (n, d) => agir((t) => T.deplacer(t, n, d), { choisir: n }), perce, trace, extrude,
+  tourne: (n, axe, deg) => agir((t) => T.tourner(t, n, axe, deg, centre(n)), { choisir: n }), points: tirer, pris: montrerSelection, plusieurs: () => $('plusieurs').checked,
+  mesure: (d, deg) => { $('consigne').firstElementChild.textContent = d ? d.map((v, i) => `${'XYZ'[i]} ${v > 0 ? '+' : ''}${(+v.toFixed(3)).toLocaleString('fr-BE')}`).join('  ') : `${deg}°`; },
   longueur: (d) => { $('long').value = d; $('consigne').firstElementChild.textContent = `${d > 0 ? 'Tirer' : 'Enfoncer'} de ${Math.abs(d).toLocaleString('fr-BE', { maximumFractionDigits: 3 })} ${resultat.unite}`; },
   incline: () => direErreur('Cette face est inclinée : seules les faces droites peuvent être extrudées.') });
 
@@ -66,7 +69,7 @@ async function prendre(t, x, recadrer) {
   stock.ecrire('courant', t);
   if (r) {
     resultat = r; ecarts = x.liste; sain = x.u; erreur = ecarts.slice(0, 5).map((e) => `${e.nom || 'ligne ' + e.ligne}: ${e.message.replace(/^line \d+: /, '').replace(/; accepted:[\s\S]*/, '').slice(0, 160)}`).join(' ; ');
-    await vue.montrer(r, recadrer); reglerPas(); if (ecarts.length) direEcarts(); else direEtat();
+    await vue.montrer(r, recadrer); reglerPas(); await chargerPoints(); if (ecarts.length) direEcarts(); else direEtat();
   }
   montrerPiece(); poids(); boutons(); $('tout').hidden = $('lowpoly').hidden = !Object.keys(resultat.pieces).length;
 }
@@ -79,9 +82,9 @@ const agir = (f, { recadrer = false, choisir } = {}) => (reprendreFrappe(), enFi
     const t = f(texte); if (t === texte) return true;
     const x = await essayer(t); if (x.liste.length > ecarts.length) throw new Error(x.liste[x.liste.length - 1].message);
     noter(); await prendre(t, x, recadrer);
-    if (choisir) { vue.choisir(choisir); montrerPiece(); }
+    if (choisir) { const autre = vue.choisi() !== choisir; vue.choisir(choisir); montrerPiece(); if (autre) await chargerPoints(); }
     return true;
-  } catch (e) { direErreur(e.message); if (resultat.min) await vue.montrer(resultat); return false; }
+  } catch (e) { direErreur(e.message); if (resultat.min) { await vue.montrer(resultat); await chargerPoints(); } return false; }
 }));
 // Texte écrit ou collé : gardé même s'il contient une erreur, pour pouvoir la corriger
 const poserTexte = (t, recadrer) => enFile(async () => {
@@ -97,10 +100,12 @@ const remonter = (de, vers) => enFile(async () => {
 $('annuler').onclick = () => remonter(avant, suite);
 $('retablir').onclick = () => remonter(suite, avant);
 $('cadrer').onclick = () => vue.cadrer();
+$('vues').onchange = () => { vue.cadrer($('vues').value); $('vues').value = ''; };
 addEventListener('keydown', (e) => {
   if (e.target.closest('input,textarea,select')) return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? remonter(suite, avant) : remonter(avant, suite); }
   if (e.key === 'Escape') finMode();
+  const outil = !e.ctrlKey && !e.metaKey && !e.altKey && { 1: 'point', 2: 'arete', 3: 'face', g: 'deplacer', r: 'tourner' }[e.key.toLowerCase()]; if (outil) entrerMode(outil);
   if (e.key === 'Delete' && vue.choisi()) $('supprimer').click();
 });
 
@@ -153,13 +158,35 @@ function reglerPas() {
 }
 $('pas').onchange = () => vue.pas(pas());
 
-function entrerMode(m, consigne) { vue.mode(m); $('consigne').hidden = false; $('consigne').firstElementChild.textContent = consigne; $('tracer').setAttribute('aria-pressed', m === 'tracer'); $('percer').setAttribute('aria-pressed', m === 'percer'); $('extruder').setAttribute('aria-pressed', m === 'extruder'); }
-function finMode() { vue.mode('choisir'); $('consigne').hidden = true; $('tracer').setAttribute('aria-pressed', false); $('percer').setAttribute('aria-pressed', false); $('extruder').setAttribute('aria-pressed', false); }
-$('finMode').onclick = finMode;
-$('tracer').onclick = () => entrerMode('tracer', 'Dessinez un contour fermé sur le tapis.');
-$('percer').onclick = () => entrerMode('percer', "Touchez l'endroit à percer.");
 const AIDE_FACE = 'Tirez une face, ou touchez-la pour la longueur choisie.';
-$('extruder').onclick = () => entrerMode('extruder', AIDE_FACE);
+const CONSIGNES = { deplacer: 'Choisissez une pièce, puis tirez une flèche.', tourner: 'Choisissez une pièce, puis tournez un anneau.', point: 'Touchez un point, puis tirez une flèche.', arete: 'Touchez une arête, puis tirez une flèche.', face: 'Touchez une face, puis tirez une flèche.', extruder: AIDE_FACE, percer: "Touchez l'endroit à percer.", tracer: 'Dessinez un contour fermé sur le tapis.' };
+let mode = 'choisir';
+const surPoints = () => ['point', 'arete', 'face'].includes(mode);
+function entrerMode(m) {
+  mode = m; vue.mode(m); $('consigne').hidden = m === 'choisir'; $('consigne').firstElementChild.textContent = CONSIGNES[m] || '';
+  document.querySelectorAll('[data-m]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.m === m)); enFile(() => chargerPoints());
+}
+const finMode = () => entrerMode('choisir');
+$('finMode').onclick = finMode;
+document.querySelectorAll('[data-m]').forEach((b) => { b.onclick = () => entrerMode(b.dataset.m); });
+
+// --- Points, arêtes, faces ---
+let places = null;
+async function chargerPoints() {
+  const n = vue.choisi(), p = places || vue.etatPoints()?.choix.map((i) => vue.etatPoints().topo.v[i]); places = null;
+  if (!surPoints() || !n) return;
+  try { const t = await lancer(sain, 'points', n); if (vue.choisi() === n && surPoints()) vue.montrerTopo(t, p); } catch (e) { direErreur(e.message); }
+}
+function tirer(n, topo, choix, d) {
+  if (choix.length > 300) { direErreur('Trop de points à la fois : 300 au maximum.'); vue.montrerTopo(topo, choix.map((i) => topo.v[i])); return; }
+  const cote = Object.keys(COTES_PULL).find((c) => { const s = [...viser(topo, c)].filter((i) => topo.points.includes(i)); return s.length === choix.length && choix.every((i) => s.includes(i)); }), pts = choix.map((i) => topo.v[i]);
+  agir((t) => { places = pts.map((p) => p.map((x, k) => x + d[k])); return T.tirerPoints(t, n, cote || pts, d); }, { choisir: n }).then((ok) => { if (surPoints()) $('consigne').firstElementChild.textContent = CONSIGNES[mode]; if (!ok) places = null; });
+}
+function montrerSelection(e) {
+  $('selection').hidden = !surPoints() || !vue.choisi(); if ($('selection').hidden) return;
+  $('selTitre').textContent = e ? `${e.nombre} point${e.nombre > 1 ? 's' : ''} pris` : { point: 'Touchez un point', arete: 'Touchez une arête', face: 'Touchez une face' }[mode];
+  $('selPos').replaceChildren(...(e ? e.centre.map((a, k) => champ('XYZ'[k], a, (v) => { const d = [0, 0, 0]; d[k] = v - a; if (Math.abs(d[k]) > 1e-6) tirer(vue.choisi(), e.topo, e.choix, d); })) : []));
+}
 function extrude(n, axe, sens, tire) {
   $('consigne').firstElementChild.textContent = AIDE_FACE;
   const d = tire ?? $('long').valueAsNumber; if (!Number.isFinite(d) || !d) { direErreur('Indiquez une longueur différente de 0.'); return; }
@@ -194,12 +221,12 @@ function montrerPiece() {
   $('pieces').replaceChildren(...liste.map((n) => {
     const i = faire('i'); i.style.background = couleurDe(T.source(texte, n));
     const b = faire('button', {}, i, n); b.setAttribute('aria-pressed', n === c);
-    b.onclick = () => { vue.choisir(n === c ? null : n); montrerPiece(); };
+    b.onclick = () => { vue.choisir(n === c ? null : n); montrerPiece(); enFile(() => chargerPoints()); };
     return faire('li', {}, b);
   }));
   const src = c ? T.source(texte, c) : '', p = c && resultat.pieces[c];
   $('rien').hidden = !!src; $('reglages').hidden = !src; if (!src) return;
-  $('nom').value = c;
+  $('nom').value = c; montrerSelection(vue.etatPoints());
   const dims = T.mesures(src);
   $('dims').previousElementSibling.hidden = !dims.length;
   $('dims').replaceChildren(...dims.map((d) => champ(d.nom, d.val, (v) => (v > 0 ? agir((t) => T.mesurer(t, c, d.k, v), { choisir: c }) : direErreur('Une dimension doit être plus grande que 0.')), { min: 0 })));
@@ -261,19 +288,20 @@ let modelePerso = '';
 fetch('exemples/fermier-fourche.txt').then((r) => (r.ok ? r.text() : '')).then((g) => { modelePerso = g; poids(); }).catch(() => {});
 $('style').checked = stock.lire('style', true) !== false;
 $('style').onchange = () => { stock.ecrire('style', $('style').checked); poids(); };
-const faireGuide = () => T.guidePour(guide, demande() + '\n' + texte, $('style').checked ? modelePerso : '');
+const faireGuide = () => T.guidePour(guide, demande() + ($('vider').checked ? '' : '\n' + texte), $('style').checked ? modelePerso : '');
 let guide = '', connu = null; // connu : le texte que l'IA de la conversation en cours a déjà lu
 fetch('ia.txt').then((r) => (r.ok ? r.text() : '')).then((g) => { guide = g.trim(); poids(); }).catch(() => {});
-const demande = () => $('demande').value.trim() || (erreur ? 'corrige' : 'propose une piece');
+const demande = () => $('demande').value.trim() || (erreur && !$('vider').checked ? 'corrige' : 'propose une piece');
 const signaler = () => (erreur ? ['ERREUR A CORRIGER: ' + erreur.replace(/; accepted:[\s\S]*/, '').slice(0, 600)] : []);
 function messageIA() {
   const l = []; let joint = [];
   const neuve = $('nouvelle').checked || connu === null;
   if (neuve && guide) { const [g, pris] = faireGuide(); l.push(g); joint = pris; }
   const change = neuve ? '' : T.differences(connu, texte);
-  if (texte.trim() && (neuve || change.length > texte.length)) l.push('PIECE ACTUELLE:\n' + texte.trim());
+  if (texte.trim() && $('vider').checked) l.push('NOUVEAU DESSIN: le tapis est vide.' + (usine() ? ' 1re ligne: units("m")' : ''));
+  else if (texte.trim() && (neuve || change.length > texte.length)) l.push('PIECE ACTUELLE:\n' + texte.trim());
   else if (change) l.push("J'AI CHANGE:\n" + change);
-  l.push(...signaler(), 'DEMANDE: ' + demande());
+  l.push(...($('vider').checked ? [] : signaler()), 'DEMANDE: ' + demande());
   return [l.join('\n\n'), neuve, joint];
 }
 const poids = () => {
@@ -281,6 +309,7 @@ const poids = () => {
   $('poids').textContent = `Message d'environ ${n} tokens` + (neuve ? `, guide compris${joint.length ? ' avec : ' + joint.map((x) => ({ FIGURINE: 'figurines', MOBILE: 'parties mobiles', MODELE: 'le fermier comme modèle' }[x] || 'Learn I/O')).join(', ') : ''}.` : ", à coller dans la même conversation.");
 };
 $('demande').oninput = $('nouvelle').onchange = poids;
+$('vider').onchange = () => { if ($('vider').checked) $('nouvelle').checked = true; poids(); };
 $('copier').onclick = async () => {
   const [m] = messageIA(), b = $('copier'), titre = "Copier pour l'IA";
   try { await navigator.clipboard.writeText(m); } catch {
@@ -295,13 +324,32 @@ const direBilan = (r) => { $('etat').textContent += ` · ${accord(r.ajoutees, 'a
 $('appliquer').onclick = async () => {
   let t, r; reprendreFrappe();
   await file;
-  try { [t, r] = T.fusionner(texte, $('reponse').value, resultat.pieces); } catch (e) { direErreur(e.message); return; }
+  try {
+    let vide = $('vider').checked;
+    [t, r] = T.fusionner(texte, $('reponse').value, resultat.pieces);
+    if (!vide && T.dessinEntier(texte, $('reponse').value)) vide = confirm("Cette réponse contient un dessin entier. Enlever l'ancien avant de la poser ?\n\nOK : le nouveau remplace l'ancien.\nAnnuler : les deux sont mélangés.");
+    if (vide) [t, r] = T.fusionner('', $('reponse').value, {});
+  } catch (e) { direErreur(e.message); return; }
   const avantReponse = texte, ok = await poserTexte(t, true);
   if (connu === avantReponse) connu = texte; // l'IA connaît ses propres changements
-  $('reponse').value = ''; $('demande').value = '';
-  if (ok) direBilan(r);
+  $('reponse').value = ''; $('demande').value = ''; $('vider').checked = false;
+  if (ok) { direBilan(r); await verifier(false); }
   poids();
 };
+
+// --- Pièces détachées : celles qui ne touchent rien ---
+const verifier = (dire) => enFile(async () => {
+  $('perdues').hidden = true; const n = Object.keys(resultat.pieces).length; if (n < 2 || n > 400) { if (dire) { $('etat').className = ''; $('etat').textContent = 'Il faut au moins deux pièces à comparer.'; } return; }
+  try {
+    const l = await lancer(sain, 'detachees');
+    if (!l.length) { if (dire) { $('etat').className = ''; $('etat').textContent = 'Toutes les pièces se touchent.'; } return; }
+    $('perdues').hidden = false; $('perduesTitre').textContent = l.length > 1 ? `${l.length} pièces ne touchent rien` : '1 pièce ne touche rien';
+    $('perduesListe').replaceChildren(...l.slice(0, 12).map((x) => { const b = faire('button', {}, x); b.onclick = () => { vue.choisir(x); ouvrirOnglet('piece'); montrerPiece(); }; return faire('li', {}, b); }));
+    $('perduesDire').onclick = () => { $('demande').value = `Ces pièces flottent sans toucher le reste : ${l.slice(0, 40).join(', ')}. Replace-les, rien d'autre.`; $('perdues').hidden = true; poids(); $('demande').focus(); };
+    if (!dire) $('etat').textContent += ` · ${$('perduesTitre').textContent}, voir l'onglet IA`;
+  } catch (e) { if (dire) direErreur(e.message); }
+});
+$('verifier').onclick = () => verifier(true);
 
 // --- IA locale ---
 let arret = null, jeton = '', serveur = 'lmstudio';
@@ -321,13 +369,13 @@ $('demander').onclick = async () => {
   reprendreFrappe(); await file;
   if (!$('demande').value.trim() && !erreur) { direLocal('Écrivez d\'abord votre demande, en haut de cet onglet.'); $('demande').focus(); return; }
   arret = new AbortController(); $('demander').hidden = true; $('arreter').hidden = false;
-  const depart = texte, debut = Date.now(), reponses = [];
-  let brouillon = texte, pieces = resultat.pieces;
+  const vide = $('vider').checked, depart = texte, debut = Date.now(), reponses = [];
+  let brouillon = vide ? '' : texte, pieces = vide ? {} : resultat.pieces;
   try {
     const r = await dessiner({
       serveur, jeton, modele: $('modele').value, reflexion: $('reflexion').value, signal: arret.signal,
       guide: faireGuide()[0],
-      message: [...(texte.trim() ? ['PIECE ACTUELLE:\n' + texte.trim()] : []), ...signaler(), 'DEMANDE: ' + demande()].join('\n\n'),
+      message: [...(texte.trim() && !vide ? ['PIECE ACTUELLE:\n' + texte.trim()] : []), ...(vide ? [] : signaler()), 'DEMANDE: ' + demande()].join('\n\n'),
       avance: (n, recu, pense) => direLocal(`${n > 1 ? `Correction, essai ${n} sur 3 : ` : ''}${pense ? "l'IA réfléchit" : "l'IA écrit"}, ${recu} tokens, ${Math.round((Date.now() - debut) / 1000)} s`),
       essayer: async (reponse) => {
         const [t, bilan] = T.fusionner(brouillon, reponse, pieces); brouillon = t; reponses.push(reponse);
@@ -337,7 +385,7 @@ $('demander').onclick = async () => {
     await file;
     // si vous avez dessiné entre-temps, votre travail est gardé et la réponse s'y ajoute
     const final = texte === depart ? brouillon : reponses.reduce((t, x) => T.fusionner(t, x, resultat.pieces)[0], texte);
-    if (await poserTexte(final, true)) { $('demande').value = ''; direLocal(`Terminé en ${Math.round((Date.now() - debut) / 1000)} s${r.essais > 1 ? `, après ${r.essais} essais` : ''}.`); }
+    if (await poserTexte(final, true)) { $('demande').value = ''; $('vider').checked = false; verifier(false); direLocal(`Terminé en ${Math.round((Date.now() - debut) / 1000)} s${r.essais > 1 ? `, après ${r.essais} essais` : ''}.`); }
     poids();
   } catch (e) {
     direLocal(e.name === 'AbortError' ? 'Arrêté. Votre pièce n\'a pas changé.' : e.message);
@@ -355,21 +403,46 @@ for (const [f, titre] of [['fermier-fourche', 'Fermier low-poly à la fourche, 8
   $('exemples').append(faire('li', {}, b));
 }
 const gardees = () => { const g = stock.lire('pieces', {}); return g && typeof g === 'object' && !Array.isArray(g) ? g : {}; };
+// Une pièce gardée : { t: texte, i: image } ; les anciennes sont de simples textes
+const texteDe = (x) => String(typeof x === 'string' ? x : x?.t ?? ''), IMAGE = /^data:image\/(webp|png|jpeg);base64,[A-Za-z0-9+/=]{1,80000}$/;
+const imageDe = (x) => (x && typeof x.i === 'string' && IMAGE.test(x.i) ? x.i : '');
+const mettre = (g, n, v) => Object.defineProperty(g, n, { value: v, enumerable: true, configurable: true, writable: true });
 function montrerGardees() {
-  const g = gardees();
-  $('gardees').replaceChildren(...Object.keys(g).sort((a, b) => a.localeCompare(b, 'fr')).map((n) => {
-    const b = faire('button', {}, n), x = faire('button', { className: 'danger' }, 'Supprimer');
-    b.onclick = () => { $('nomFichier').value = n; vue.choisir(null); poserTexte(String(g[n]), true); };
+  const g = gardees(), l = Object.keys(g).sort((a, b) => a.localeCompare(b, 'fr'));
+  $('gardees').replaceChildren(...l.map((n) => {
+    const img = imageDe(g[n]), b = faire('button', {}, img ? faire('img', { src: img, alt: '' }) : faire('span', { className: 'sansImage' }, 'Sans image'), faire('span', {}, n)), x = faire('button', { className: 'danger' }, 'Supprimer');
+    b.onclick = async () => {
+      $('nomFichier').value = n; vue.choisir(null); const ok = await poserTexte(texteDe(g[n]), true);
+      if (ok && !img) { const h = gardees(); if (texteDe(h[n]) === texte) { mettre(h, n, { t: texte, i: vue.photo() }); if (stock.ecrire('pieces', h)) montrerGardees(); } }
+    };
     x.onclick = () => { if (!confirm(`Supprimer « ${n} » de ce navigateur ?`)) return; const h = gardees(); delete h[n]; stock.ecrire('pieces', h); montrerGardees(); };
     return faire('li', {}, b, x);
   }));
+  $('sauver').disabled = !l.length; $('vide').hidden = !!l.length;
 }
 $('garder').onclick = () => {
   const n = $('nomFichier').value.trim(); if (!n) { direErreur('Donnez un nom à la pièce avant de la garder.'); $('nomFichier').focus(); return; }
-  const g = gardees(); if (Object.hasOwn(g, n) && g[n] !== texte && !confirm(`Remplacer « ${n} » ?`)) return;
-  Object.defineProperty(g, n, { value: texte, enumerable: true, configurable: true, writable: true });
+  if (!texte.trim()) { direErreur('Rien à garder : le tapis est vide.'); return; }
+  const g = gardees(); if (Object.hasOwn(g, n) && texteDe(g[n]) !== texte && !confirm(`Remplacer « ${n} » ?`)) return;
+  mettre(g, n, { t: texte, i: vue.photo() });
   if (!stock.ecrire('pieces', g)) { direErreur('La place réservée par le navigateur est pleine.'); return; }
-  montrerGardees(); $('etat').className = ''; $('etat').textContent = `« ${n} » est gardée.`;
+  montrerGardees(); $('etat').className = ''; $('etat').textContent = `« ${n} » est dans votre collection.`;
+};
+const telecharger = (octets, nom) => { const a = faire('a', { href: URL.createObjectURL(new Blob([octets])), download: nom }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
+$('sauver').onclick = () => telecharger(JSON.stringify({ cao: 1, pieces: gardees() }), 'collection-cao.json');
+$('rendre').onchange = async () => {
+  const f = $('rendre').files[0]; $('rendre').value = ''; if (!f) return;
+  if (f.size > 10e6) { direErreur('Fichier trop lourd : 10 Mo au maximum.'); return; }
+  let lu; try { lu = JSON.parse(await f.text()); } catch { lu = null; }
+  if (lu?.cao !== 1 || !lu.pieces || typeof lu.pieces !== 'object' || Array.isArray(lu.pieces)) { direErreur("Ce fichier n'est pas une collection CAO."); return; }
+  const g = gardees(); let n = 0;
+  for (const [k, v] of Object.entries(lu.pieces)) {
+    const t = texteDe(v); let nom = k.trim().slice(0, 60); if (!nom || !t.trim() || t.length > MAX) continue;
+    if (Object.hasOwn(g, nom)) { if (texteDe(g[nom]) === t) continue; const base = nom.slice(0, 54); let i = 2; while (Object.hasOwn(g, `${base} (${i})`)) i++; nom = `${base} (${i})`; }
+    mettre(g, nom, { t, i: imageDe(v) }); n++;
+  }
+  if (!stock.ecrire('pieces', g)) { direErreur('La place réservée par le navigateur est pleine : rien n\'a été ajouté.'); return; }
+  montrerGardees(); $('etat').className = ''; $('etat').textContent = n ? `${accord(n, 'pièce')} ajoutée${n > 1 ? 's' : ''} à votre collection.` : 'Tout était déjà dans votre collection.';
 };
 document.querySelectorAll('[data-f]').forEach((b) => { b.onclick = () => enFile(async () => {
   const f = b.dataset.f; if (!texte.trim()) { direErreur('Rien à télécharger : le tapis est vide.'); return; }

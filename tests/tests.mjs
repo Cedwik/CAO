@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import * as T from '../docs/texte.js';
 import { loadSculta } from '../docs/vendor/sculta/edge.js';
-import { fabriquer, exporter } from '../docs/fabrique.js';
+import { fabriquer, exporter, points, detachees } from '../docs/fabrique.js';
 const moteur = await loadSculta(fs.readFileSync(new URL('../docs/vendor/sculta/sculta.wasm', import.meta.url)));
 const f = (t) => fabriquer(moteur, t);
 let n = 0;
@@ -158,4 +158,30 @@ for (const e of fs.readdirSync(new URL('../docs/exemples/', import.meta.url))) e
   for (const p of Object.keys(r.pieces)) f(T.deplacer(t, p, [1, 0, 0]));
 });
 essai('guide : exemple valable', () => f(fs.readFileSync(new URL('../docs/ia.txt', import.meta.url), 'utf8').split('Ex:\n')[1]));
+essai('déplacer des points', () => {
+  let p = f('a = box(20,20,10) | color(1,0,0) | pull([(10,10,5)],(3,2,4))').pieces.a; pres(p.max, [13, 12, 9]);
+  p = f('a = box(20,20,10) | pull(top,(5,0,3)) | move(1,0,0)').pieces.a; pres(p.max, [16, 10, 8]); pres(p.min, [-9, -10, -5]);
+  p = f('_h = box(4,4,4)\na = _h | pull(top,(0,0,2)) | mirror(x)\nb = a | pull([(2,2,4)],(1,0,0))').pieces; pres(p.b.max, [3, 2, 4]);
+  assert.match(exporter(moteur, 'a = box(2,2,2) | color(1,0,0) | pull(top,(0,0,1))', 'js').reduce((x, c) => x + String.fromCharCode(c), ''), /"c":\[1,0,0\]/);
+  assert.throws(() => f('a = box(2,2,2)\nb = box(3,3,3)\n | pull(haut,(0,0,1))'), /^Error: line 3: \| pull/);
+  assert.throws(() => f('a = box(2,2,2)\n\nb = box(2,2,2) | zz(1) | pull(top,(0,0,1))'), /line 3/);
+  assert.match(T.traduire('line 1: | pull(): expected pull'), /pull/);
+});
+essai('écrire un déplacement de points', () => {
+  let t = T.tirerPoints('a = box(2,2,2) | color(1,0,0)', 'a', [[1, 1, 1]], [1, 0, 0]); assert.equal(t, 'a = box(2,2,2) | pull([(1,1,1)],(1,0,0)) | color(1,0,0)');
+  t = T.tirerPoints(t, 'a', [[2, 1, 1]], [0, 0, 1]); assert.equal(t, 'a = box(2,2,2) | pull([(1,1,1)],(1,0,1)) | color(1,0,0)');
+  t = T.tirerPoints(t, 'a', [[2, 1, 2]], [-1, 0, -1]); assert.equal(t, 'a = box(2,2,2) | color(1,0,0)');
+  t = T.tirerPoints(T.tirerPoints(t, 'a', 'top', [0, 0, 1]), 'a', 'top', [0, 0, 2]); assert.match(t, /pull\(top,\(0,0,3\)\) \| color/);
+  t = T.deplacer(t, 'a', [5, 0, 0]); pres(f(t).pieces.a.max, [6, 1, 4]);
+});
+essai('points, arêtes, faces affichés', () => { const x = points(moteur, 'a = box(20,20,10) | cut(box(4,4,30))', 'a'); assert.equal(x.points.length, 16); assert.equal(x.aretes.length, 24); assert.equal(x.faces.length, 10);
+  const y = points(moteur, 'a = box(20,20,10) | cut(box(4,4,30)) | pull([(10,10,5)],(0,0,5))', 'a'); assert.ok(y.points.length <= 20); f('a = box(20,20,10) | cut(box(4,4,30)) | pull([(10,10,5)],(4,4,0)) | cut(box(2,30,3))'); });
+essai('pièces détachées', () => {
+  assert.deepEqual(detachees(moteur, 'a = box(9,9,9)\nb = box(9,9,9,at=(5,0,0))\nc = box(1,1,1,at=(0,0,30))'), ['c']);
+  assert.deepEqual(detachees(moteur, fs.readFileSync(new URL('../docs/exemples/fermier-fourche.txt', import.meta.url), 'utf8')), []);
+});
+essai('nouveau dessin reconnu', () => {
+  const g = Array.from({ length: 25 }, (_, i) => `p${i} = box(1,1,1)`).join('\n');
+  assert.ok(T.dessinEntier('a = box(1,1,1)', g)); assert.ok(!T.dessinEntier('', g)); assert.ok(!T.dessinEntier('a = box(1,1,1)', 'b = box(1,1,1)')); assert.ok(!T.dessinEntier(g, g));
+});
 console.log(`${n} essais réussis`);

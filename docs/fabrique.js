@@ -1,11 +1,12 @@
 // Du texte à la 3D. Commun au site (dans moteur.js) et à l'outil en ligne de commande.
+import { resoudre, lireObj, topologie } from './maillage.js';
 const FORMATS = ['glb', 'stl', 'step', '3mf', 'png', 'js'];
 export const TAILLE_MAX = 100000;
 
 function session(moteur, code) {
   if (typeof code !== 'string' || code.length > TAILLE_MAX) throw new Error('Texte trop long.');
-  const s = moteur.createSession();
-  try { return [s, s.eval(code, { unit: 'mm' })]; } catch (e) { s.free(); throw e; }
+  const [texte, fichiers] = resoudre(moteur, code), s = moteur.createSession();
+  try { for (const [n, o] of fichiers) s.insertAsset(n, o); return [s, s.eval(texte, { unit: 'mm' })]; } catch (e) { s.free(); throw e; }
 }
 const uniteDe = (obs) => (/ unit=(\w+)/.exec(obs.text.split('\n')[0]) || [, 'm'])[1];
 const nb = (v) => String(+v.toFixed(3));
@@ -24,6 +25,25 @@ export function fabriquer(moteur, code) {
     const resume = `OK ${noms.length} piece${noms.length > 1 ? 's' : ''} ${max.map((v, i) => nb(v - min[i])).join('x')} ${unite} z0=${nb(min[2])} ${triangles} triangles`
       + (ouvertes.length ? ` OUVERT:${ouvertes.join(',')}` : '');
     return { unite, pieces, min, max, triangles, resume, glb: s.exportSceneBytes('glb') };
+  } finally { s.free(); }
+}
+
+// Sommets, arêtes et faces d'une pièce, pour la retoucher à la souris
+export function points(moteur, code, nom) {
+  const [s] = session(moteur, code);
+  try { return topologie(lireObj(s.exportBytes('obj', { part: nom }))); } finally { s.free(); }
+}
+
+// Pièces qui ne touchent rien : tout ce qui n'est pas relié au plus grand ensemble
+export function detachees(moteur, code) {
+  const [s, obs] = session(moteur, code);
+  try {
+    const noms = Object.keys(obs.parts), chef = Object.fromEntries(noms.map((n) => [n, n]));
+    const tete = (n) => { while (chef[n] !== n) n = chef[n]; return n; };
+    const proche = Math.max(...[0, 1, 2].flatMap((i) => [Math.max(...noms.map((n) => obs.parts[n].bbox_max[i])) - Math.min(...noms.map((n) => obs.parts[n].bbox_min[i]))]), 0) * 0.012; // un écart invisible ne compte pas
+    for (const c of s.lint().contacts) if (chef[c.a] && chef[c.b] && (c.kind === 'Intersecting' || c.kind === 'FlushContact' || c.min_distance <= proche)) chef[tete(c.a)] = tete(c.b);
+    const lots = Map.groupBy ? [...Map.groupBy(noms, tete).values()] : Object.values(noms.reduce((o, n) => { (o[tete(n)] ||= []).push(n); return o; }, {}));
+    return lots.sort((a, b) => b.length - a.length).slice(1).flat();
   } finally { s.free(); }
 }
 

@@ -19,9 +19,15 @@ small{color:var(--doux);font-size:13px;font-weight:400}
 .outils{position:absolute;top:calc(8px + env(safe-area-inset-top));right:8px;display:flex;gap:6px}
 .outils button{width:44px;padding:0;background:var(--carte)}
 .outils svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#vues{background:var(--carte);width:auto;min-width:78px}
+.barre{position:absolute;top:calc(8px + env(safe-area-inset-top));left:8px;display:flex;flex-direction:column;max-height:calc(100% - 56px);overflow:auto;scrollbar-width:none;border:1px solid var(--filet);border-radius:8px;background:var(--carte)}
+.barre button{width:44px;height:44px;flex:none;padding:0;border:0;border-radius:0;background:none}
+.barre button[aria-pressed=true]{background:var(--vert)}
+.barre button:nth-child(4),.barre button:nth-child(7){box-shadow:0 -1px var(--filet)}
+.barre svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 #etat{position:absolute;left:8px;right:8px;bottom:8px;margin:0;width:fit-content;max-width:calc(100% - 16px);padding:4px 10px;border-radius:6px;background:var(--carte);font-size:13px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;max-height:45%;overflow:auto}
 #etat.erreur{color:var(--rouge);border:1px solid var(--rouge)}
-#consigne{position:absolute;top:calc(60px + env(safe-area-inset-top));left:8px;right:8px;display:flex;align-items:center;gap:10px;justify-content:space-between;background:var(--jaune);color:#17241f;border-radius:8px;padding:6px 6px 6px 12px;font-weight:600}
+#consigne{position:absolute;top:calc(60px + env(safe-area-inset-top));left:62px;right:8px;display:flex;align-items:center;gap:10px;justify-content:space-between;background:var(--jaune);color:#17241f;border-radius:8px;padding:6px 6px 6px 12px;font-weight:600}
 #consigne button{background:#17241f;color:#fff;border:0}
 #pastille{position:absolute;left:10px;bottom:calc(44px + env(safe-area-inset-bottom));min-height:0;padding:3px 9px;border-radius:999px;background:color-mix(in srgb,var(--carte) 88%,transparent);backdrop-filter:blur(6px);font-size:11px;line-height:1.4}
 #pastille i{width:7px;height:7px;border-radius:50%;background:#3fae6a}
@@ -69,6 +75,14 @@ details[open]{padding-bottom:14px}
 .liste button{border:0;background:none;border-radius:0;justify-content:flex-start;text-align:left}
 .liste button:first-child{flex:1;min-width:0;overflow-wrap:anywhere}
 .liste button[aria-pressed=true]{background:var(--vert);color:var(--surVert)}
+.galerie{list-style:none;margin:8px 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
+.galerie:empty{display:none}
+.galerie li{display:flex;flex-direction:column;border:1px solid var(--filet);border-radius:8px;overflow:hidden}
+.galerie button{border:0;border-radius:0;background:none;width:100%}
+.galerie button:first-child{flex:1;flex-direction:column;padding:6px;overflow-wrap:anywhere}
+.galerie img,.sansImage{width:100%;aspect-ratio:1;object-fit:contain;background:var(--fond);border-radius:5px}
+.sansImage{display:grid;place-items:center;color:var(--doux);font-size:13px}
+.galerie .danger{border-top:1px solid var(--filet);font-size:14px}
 .liste i{width:14px;height:14px;border-radius:4px;border:1px solid var(--filet);flex:none}
 @media (min-width:861px),(orientation:landscape) and (min-width:700px){
 main{grid-template-rows:none;grid-template-columns:minmax(0,1fr) 400px}

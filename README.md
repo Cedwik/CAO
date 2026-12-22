@@ -2,8 +2,8 @@
 
 Dessin 3D à deux : vous à la souris ou au doigt, une IA par texte. Les deux modifient le même texte court.
 
-- **Vous** : poser des formes, tracer un contour, glisser, extruder une face, percer, couper, évider, adoucir, répéter, souder, creuser, colorer, agrandir l'ensemble.
-- **L'IA** : lit un guide de 560 à 770 tokens (`docs/ia.txt`, joint par morceaux selon le sujet), puis ne renvoie que ce qui change : `gilet | color(.7,.2,.1)`.
+- **Vous** : poser des formes, tracer un contour, glisser, tourner, déplacer des points, des arêtes ou des faces, extruder une face, percer, couper, évider, adoucir, répéter, souder, creuser, colorer, agrandir l'ensemble.
+- **L'IA** : lit un guide de 620 à 830 tokens environ (`docs/ia.txt`, joint par morceaux selon le sujet), puis ne renvoie que ce qui change : `gilet | color(.7,.2,.1)`.
 - **Exports** : STL et 3MF (impression 3D), GLB (Learn I/O, jeux), STEP (autres logiciels de CAO), JS (La ferme de Théo), PNG.
 
 Tout se passe dans le navigateur : aucun compte, aucun serveur, aucune donnée envoyée. Seule exception, si vous la demandez : l'onglet IA peut parler à LM Studio (`localhost:1234`) ou à Strata (`127.0.0.1:8080`) sur le même ordinateur, avec un jeton gardé en mémoire seulement.

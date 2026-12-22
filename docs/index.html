@@ -15,9 +15,20 @@
 <main>
 <section id="vue" aria-label="Vue 3D">
   <div class="outils">
+    <select id="vues" aria-label="Changer de vue"><option value="" hidden selected>Vues</option><option value="trois">En 3D</option><option value="dessus">Dessus</option><option value="devant">Devant</option><option value="derriere">Derrière</option><option value="droite">Droite</option><option value="gauche">Gauche</option></select>
     <button id="annuler" aria-label="Annuler" title="Annuler"><svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
     <button id="retablir" aria-label="Rétablir" title="Rétablir"><svg viewBox="0 0 24 24"><path d="m15 14 5-5-5-5M20 9H10a6 6 0 0 0 0 12h3"/></svg></button>
     <button id="cadrer" aria-label="Recadrer la vue" title="Recadrer la vue"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
+  </div>
+  <div class="barre" role="toolbar" aria-label="Outils de dessin" aria-orientation="vertical">
+    <button data-m="choisir" aria-label="Choisir" title="Choisir" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M6 3l12 9-5.5 1L9.5 19z"/></svg></button>
+    <button data-m="deplacer" aria-label="Déplacer (G)" title="Déplacer (G)" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></svg></button>
+    <button data-m="tourner" aria-label="Tourner (R)" title="Tourner (R)" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.5-5.8M20 3v5h-5"/></svg></button>
+    <button data-m="point" aria-label="Points (1)" title="Points (1)" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z M4 7.5l8 4.5 8-4.5M12 12v9" opacity=".45"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg></button>
+    <button data-m="arete" aria-label="Arêtes (2)" title="Arêtes (2)" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z M4 7.5l8 4.5 8-4.5M12 12v9" opacity=".45"/><path d="M12 12v9" stroke-width="4"/></svg></button>
+    <button data-m="face" aria-label="Faces (3)" title="Faces (3)" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z M4 7.5l8 4.5 8-4.5M12 12v9" opacity=".45"/><path d="M4 7.5l8 4.5v9l-8-4.5z" fill="currentColor"/></svg></button>
+    <button data-m="extruder" aria-label="Extruder" title="Extruder" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M5 14h14v6H5zM12 11V3M9 6l3-3 3 3"/></svg></button>
+    <button data-m="percer" aria-label="Percer" title="Percer" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.5" fill="currentColor"/></svg></button>
   </div>
   <div id="consigne" hidden><span></span><button id="finMode">Terminer</button></div>
   <p id="etat" role="status">Chargement du moteur…</p>
@@ -38,7 +49,7 @@
     <h2>Poser une forme</h2>
     <div class="formes" id="formes"></div>
     <h2>Dessiner un contour</h2>
-    <button id="tracer" class="large">Tracer sur le tapis</button>
+    <button id="tracer" data-m="tracer" class="large">Tracer sur le tapis</button>
     <p class="aide">Suivez le contour avec le doigt ou la souris : il devient une pièce épaisse, réglable ensuite.</p>
     <label class="ligne">Déplacements par pas de <select id="pas"></select></label>
     <p class="aide">Touchez une pièce pour la choisir, puis faites-la glisser. Ailleurs, un doigt tourne la vue, deux doigts zooment.</p>
@@ -49,6 +60,11 @@
     <ul class="liste" id="pieces"></ul>
     <p class="aide" id="rien">Touchez une pièce dans la vue ou dans la liste pour la régler.</p>
     <div id="reglages" hidden>
+      <div id="selection" hidden>
+        <h2 id="selTitre"></h2>
+        <div class="trio" id="selPos"></div>
+        <label class="ligne case"><input type="checkbox" id="plusieurs"> En toucher plusieurs</label>
+      </div>
       <label class="ligne">Nom <input id="nom" autocapitalize="off" autocomplete="off" spellcheck="false" maxlength="40"></label>
       <h2>Dimensions</h2>
       <div class="trio" id="dims"></div>
@@ -61,9 +77,9 @@
       <h2>Arrondir <small>rayon, 0 pour enlever</small></h2>
       <div class="trio" id="bords"></div>
       <h2>Percer</h2>
-      <div class="rang"><label class="ligne">Diamètre <input id="diam" type="number" inputmode="decimal" min="0" step="any"></label><button id="percer">Toucher l'endroit à percer</button></div>
+      <div class="rang"><label class="ligne">Diamètre <input id="diam" type="number" inputmode="decimal" min="0" step="any"></label><button id="percer" data-m="percer">Toucher l'endroit à percer</button></div>
       <h2>Extruder une face <small>négatif pour enfoncer</small></h2>
-      <div class="rang"><label class="ligne">Longueur <input id="long" type="number" inputmode="decimal" step="any"></label><button id="extruder">Toucher ou tirer une face</button></div>
+      <div class="rang"><label class="ligne">Longueur <input id="long" type="number" inputmode="decimal" step="any"></label><button id="extruder" data-m="extruder">Toucher ou tirer une face</button></div>
       <h2>Avec une autre pièce</h2>
       <div class="rang"><select id="autre" aria-label="Autre pièce"></select><button id="souder">Souder</button><button id="creuser">Creuser avec</button></div>
       <details><summary>Couper, évider, adoucir, répéter</summary>
@@ -107,12 +123,19 @@
     <textarea id="demande" rows="3" maxlength="4000" placeholder="Ajoute un casque au robot"></textarea>
     <label class="ligne case"><input type="checkbox" id="nouvelle" checked> Nouvelle conversation : joindre le guide et la pièce</label>
     <label class="ligne case"><input type="checkbox" id="style"> Personnages très détaillés, avec le fermier comme modèle</label>
+    <label class="ligne case"><input type="checkbox" id="vider"> Nouveau personnage : repartir d'un tapis vide</label>
     <button id="copier" class="large fort">Copier pour l'IA</button>
     <p class="aide" id="poids"></p>
     <h2><label for="reponse">2. Sa réponse</label></h2>
     <textarea id="reponse" class="code" rows="5" spellcheck="false" autocapitalize="off" maxlength="100000" placeholder="Collez ici la réponse entière"></textarea>
     <button id="appliquer" class="large fort">Appliquer la réponse</button>
     <p class="aide">L'IA ne renvoie que ce qui change. Le reste de la pièce ne bouge pas.</p>
+    <div id="perdues" hidden>
+      <h2 id="perduesTitre"></h2>
+      <ul class="liste" id="perduesListe"></ul>
+      <button id="perduesDire" class="large">Préparer la demande de correction</button>
+    </div>
+    <button id="verifier" class="large">Chercher les pièces détachées</button>
     <details id="locale"><summary>IA locale</summary>
       <p class="aide">Pour un ordinateur où tourne LM Studio ou Strata. Votre demande ci-dessus lui est envoyée directement, et rien ne sort du PC. Son serveur doit exiger un jeton et autoriser ce site (CORS).</p>
       <label class="ligne">Logiciel <select id="serveur"><option value="lmstudio">LM Studio</option><option value="strata">Strata</option></select></label>
@@ -130,9 +153,14 @@
     <div class="rang"><button id="neufMm">Pièce vide en mm</button><button id="neufM">Objet Learn I/O</button></div>
     <h2>Exemples</h2>
     <ul class="liste" id="exemples"></ul>
-    <h2>Mes pièces <small>gardées dans ce navigateur</small></h2>
+    <h2>Ma collection <small>gardée dans ce navigateur</small></h2>
     <div class="rang"><input id="nomFichier" aria-label="Nom de la pièce" placeholder="Nom de la pièce" maxlength="60"><button id="garder">Garder</button></div>
-    <ul class="liste" id="gardees"></ul>
+    <p class="aide" id="vide">Donnez un nom à votre dessin, puis gardez-le ici avec son image.</p>
+    <ul class="galerie" id="gardees"></ul>
+    <div class="rang"><button id="sauver">Sauvegarder la collection</button></div>
+    <label class="aide" for="rendre">Reprendre une collection sauvegardée</label>
+    <input type="file" id="rendre" accept=".json,application/json">
+    <p class="aide">Effacer les données du navigateur efface aussi la collection : gardez une sauvegarde.</p>
     <h2>Télécharger</h2>
     <div class="rang" id="exports">
       <button data-f="stl">STL <small>impression 3D</small></button><button data-f="3mf">3MF <small>avec couleurs</small></button>

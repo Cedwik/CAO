@@ -183,6 +183,25 @@ export function extruder(t, nom, axe, sens, d) {
   });
 }
 
+// Déplace des points de la pièce (en coordonnées du tapis). cible : liste de points, ou un côté entier (top, left…)
+export function tirerPoints(t, nom, cible, d) {
+  const ecrire = (c, v) => `pull(${typeof c === 'string' ? c : `[${c.map((p) => `(${p.map(nb).join(',')})`).join(',')}]`},(${v.map(nb).join(',')}))`;
+  return changer(t, nom, (src) => {
+    const ms = morceaux(src); let i = ms.length - 1; while (i > 0 && RANGEMENT.has(ms[i].op)) i--;
+    const m = ms[i], neuf = ecrire(cible, d);
+    if (i && m.op === 'pull' && m.args.length === 2) { // mêmes points que la fois d'avant : on allonge au lieu d'empiler
+      const lus = (x) => [...x.matchAll(/\(([^()]*)\)/g)].map((y) => y[1].split(',').map(Number)), d0 = lus(m.args[1].txt)[0], a = m.args[0].txt.replace(/["']/g, '');
+      const avant = typeof cible === 'string' ? (a === cible ? cible : null) : /^\[/.test(a) ? lus(a) : null;
+      const cle = (l) => l.map((p) => p.map((x) => x.toFixed(2)).join()).sort().join(' ');
+      if (d0 && avant && (typeof cible === 'string' || cle(avant.map((p) => p.map((x, k) => x + d0[k]))) === cle(cible))) {
+        const v = d0.map((x, k) => x + d[k]);
+        return v.every((x) => Math.abs(x) < 1e-6) ? couper(src, ms[i - 1].a, m.a, '') : couper(src, m.de, m.a, ecrire(avant, v));
+      }
+    }
+    return apres(src, m, neuf);
+  });
+}
+
 // Coupe à la cote v de l'axe ; garder = -1 (dessous, gauche, devant), 1 (l'autre côté) ou 0 (les deux)
 export function trancher(t, nom, axe, v, garder) {
   const moitie = (s, n, cote) => changer(s, n, (src) => {
@@ -358,6 +377,13 @@ export function fusionner(t, reponse, pieces = {}) {
   return [t, bilan];
 }
 
+// La réponse est-elle un nouveau dessin complet, à poser sur un tapis vide ? Beaucoup de lignes neuves, peu de noms repris
+export function dessinEntier(t, reponse) {
+  const blocs = [...reponse.matchAll(/```[^\n]*\n([\s\S]*?)```/g)].map((m) => m[1]), n = new Set(noms(blocs.length ? blocs.join('\n') : reponse)), a = new Set(noms(t));
+  const repris = [...n].filter((x) => a.has(x)).length;
+  return a.size > 0 && n.size >= 20 && repris < a.size && repris < n.size / 2 && !/^\s*del\b/m.test(reponse);
+}
+
 // Ce qui a changé entre deux textes, sous la forme qu'une IA comprend (lignes nouvelles ou changées, del)
 export function differences(avant, apres_) {
   const ins = (t) => lire(t).map((s) => ({ nom: s.nom, src: t.slice(s.de, s.a) }));
@@ -387,7 +413,7 @@ STYLE OBLIGATOIRE: low-poly TRES DETAILLE, meme richesse que le MODELE ci-dessou
 # TETE (18+): crane, oreilles, nez, joues, blancs des yeux, pupilles, reflets, sourcils, bouche, cheveux, barbe ou meches, coiffe en 4 pieces ou plus avec ornements
 # OBJET (6+): arme ou outil en plusieurs matieres, tenu DANS la main
 puis les group() comme dans le modele.
-Regles: tete 1/4 de la hauteur. Visage degage: la coiffe reste au-dessus des sourcils; yeux, nez, bouche DEVANT le crane (y plus petit). Chaque piece touche une autre. 8 couleurs ou plus, detail clair sur fond sombre. add() et cut() contiennent toujours une forme. cyl segs=7, spheres = icosphere(r,subdiv=1).
+Regles: tete 1/4 de la hauteur. Visage degage: la coiffe reste au-dessus des sourcils; yeux, nez, bouche DEVANT le crane (y plus petit). Chaque piece touche une autre. Piece penchee: forme SANS at=, puis rot(..), puis move(..) (rot tourne autour de 0,0,0). Main fermee AUTOUR du manche: doigts au meme x,y que le manche, colles a la paume, meme couleur que la main ou le gant. 8 couleurs ou plus, detail clair sur fond sombre. add() et cut() contiennent toujours une forme. cyl segs=7, spheres = icosphere(r,subdiv=1).
 Garde les proportions et la methode du modele, mais invente un AUTRE personnage: tenue, couleurs, coiffe, objets et decor adaptes a la demande.
 MODELE (fermier, 87 pieces):
 ` + modele.trim(), [...pris, 'MODELE']];
@@ -423,6 +449,9 @@ export function traduire(message) {
   if ((r = x(/unexpected character '(.)'/))) return /[^\x00-\x7f]/.test(r[1]) ? `le caractère « ${r[1]} » est interdit : pas d'accent dans les noms` : `le caractère « ${r[1]} » n'a rien à faire là`;
   if ((r = x(/^expected (.+), got (.+)$/))) return `parenthèse, virgule ou crochet mal placé, près de ${r[2].replace(/end of (input|line|file)/, 'la fin')}`;
   if ((r = x(/missing (\w+)/))) return `il manque une valeur à « ${op || r[1]} »`;
+  if (/^\| pull\(\): expected/.test(m)) return '« pull » s\'écrit pull([(x,y,z)],(dx,dy,dz)) ou pull(top,(dx,dy,dz))';
+  if (/unknown pipeline op 'pull'/.test(m)) return '« pull » doit suivre directement la pièce, pas une forme entre parenthèses';
+  if (/self-intersecting/.test(m)) return 'des faces se croisent : ce changement est trop grand pour cette forme';
   if (/no flat top face/.test(m)) return 'la pièce n\'a pas de dessus plat à ouvrir';
   if (/unsupported character/.test(m)) return 'les lettres 3D n\'acceptent que A à Z, 0 à 9, espace et - . _ :';
   if (/exceeds limit/.test(m)) return 'une répétition est trop grande';

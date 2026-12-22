@@ -13,7 +13,7 @@ window.creerCao = function (THREE, nom, { socle = true } = {}) {
   for (const k in m.groupes || {}) { groupes[k] = new THREE.Group(); groupes[k].position.fromArray(m.groupes[k]); g.add(groupes[k]); }
   m.pieces.forEach((pc, n) => {
     const c = pc.c.join(), o = new THREE.Mesh(m.formes[n], matieres[c] = matieres[c] || new THREE.MeshLambertMaterial({ color: new THREE.Color(...pc.c) }));
-    o.castShadow = true; (groupes[pc.g] || g).add(o);
+    o.name = pc.n.join(" "); o.castShadow = true; (groupes[pc.g] || g).add(o);
   });
   if (!socle && groupes.socle_) {
     g.remove(groupes.socle_); delete groupes.socle_;

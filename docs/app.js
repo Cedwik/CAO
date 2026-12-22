@@ -325,7 +325,7 @@ $('demander').onclick = async () => {
 // --- Fichiers ---
 $('neufMm').onclick = () => { vue.choisir(null); poserTexte('', true); };
 $('neufM').onclick = () => { vue.choisir(null); poserTexte('units("m")\n', true); };
-for (const [f, titre] of [['fermier-fourche', 'Fermier low-poly à la fourche, 65 mm'], ['fermier', 'Fermier, 2,40 m'], ['fermiere', 'Fermière, 2,40 m'], ['nain', 'Nain aventurier low-poly, 61 mm'], ['figurine', 'Petit robot, 61 mm'], ['plaque', 'Plaque percée, 80 × 40 mm'], ['operateur', 'Opérateur Learn I/O, 1,75 m'], ['capteur', 'Cellule sur pied Learn I/O']]) {
+for (const [f, titre] of [['fermier-fourche', 'Fermier low-poly à la fourche, 81 mm'], ['fermier', 'Fermier, 2,40 m'], ['fermiere', 'Fermière, 2,40 m'], ['nain', 'Nain aventurier low-poly, 61 mm'], ['figurine', 'Petit robot, 61 mm'], ['plaque', 'Plaque percée, 80 × 40 mm'], ['operateur', 'Opérateur Learn I/O, 1,75 m'], ['capteur', 'Cellule sur pied Learn I/O']]) {
   const b = faire('button', {}, titre);
   b.onclick = async () => { try { const r = await fetch(`exemples/${f}.txt`); if (!r.ok) throw 0; vue.choisir(null); poserTexte(await r.text(), true); } catch { direErreur("L'exemple n'a pas pu être chargé."); } };
   $('exemples').append(faire('li', {}, b));

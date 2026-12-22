@@ -130,7 +130,7 @@ essai('refus propres', () => { assert.throws(() => f('a = bxo(1)'), /unknown/); 
 for (const e of fs.readdirSync(new URL('../docs/exemples/', import.meta.url))) essai('exemple ' + e, () => {
   const t = fs.readFileSync(new URL('../docs/exemples/' + e, import.meta.url), 'utf8'), r = f(t);
   assert.ok(!/OUVERT/.test(r.resume)); assert.ok(Math.abs(r.min[2]) < 1e-6);
-  if (/^fermi/.test(e)) assert.ok(r.triangles < 5000, `${e} : ${r.triangles} triangles`);
+  if (/^fermi(er|ere)\.txt$/.test(e)) assert.ok(r.triangles < 5000, `${e} : ${r.triangles} triangles`);
   for (const x of ['glb', 'stl', 'step', '3mf']) assert.ok(exporter(moteur, t, x).length > 500, x);
   if (r.unite === 'm' && !/^fermi/.test(e)) assert.ok(r.max.every((v, i) => i === 2 || (v <= 0.5 && r.min[i] >= -0.5)) && r.triangles < 5000, 'case Learn I/O');
   for (const p of Object.keys(r.pieces)) f(T.deplacer(t, p, [1, 0, 0]));

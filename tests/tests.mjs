@@ -97,6 +97,14 @@ essai('guide à la carte', () => {
   assert.deepEqual(T.guidePour(g, 'une équerre percée')[1], []); assert.deepEqual(T.guidePour(g, 'Un chevalier low-poly')[1], ['FIGURINE']);
   assert.deepEqual(T.guidePour(g, 'un nain articulé')[1], ['FIGURINE', 'MOBILE']); assert.deepEqual(T.guidePour(g, 'une boîte\nunits("m")')[1], ['LEARN I/O']);
 });
+essai('low-poly', () => {
+  for (const e of ['fermier', 'fermiere', 'figurine', 'nain', 'operateur', 'plaque']) {
+    const t = fs.readFileSync(new URL(`../docs/exemples/${e}.txt`, import.meta.url), 'utf8'), l = T.lowpoly(t), a = f(t), b = f(l);
+    assert.ok(b.triangles <= a.triangles * 1.05, `${e} ${a.triangles} -> ${b.triangles}`); assert.match(l, /^flat\(\)/m); assert.equal(T.lowpoly(l), l, e); assert.deepEqual(Object.keys(a.pieces), Object.keys(b.pieces));
+    pres(b.max, a.max, (a.max[2] - a.min[2]) * 0.06);
+  }
+  assert.equal(T.lowpoly('a = cyl(2,5,32) | add(sphere(3,at=(0,0,4))) | bevel(all,1,segs=4) | subsurf(levels=2) # cyl(1)\n'), 'flat()\na = cyl(2,5,segs=7) | add(icosphere(3,subdiv=1,at=(0,0,4))) | bevel(all,1) # cyl(1)\n');
+});
 essai('couleur', () => assert.match(T.colorer(B, 'a', [0, 0.5, 1]), /color\(0,\.5,1\) # fin/));
 essai('dupliquer, supprimer, renommer', () => {
   const [t, nom] = T.dupliquer(B, 'a', [25, 0, 0]); assert.equal(nom, 'a1'); pres(f(t).pieces.a1.min, [15, -10, 0]);

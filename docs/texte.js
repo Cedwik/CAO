@@ -371,13 +371,37 @@ const SUJETS = {
   MOBILE: /mobile|articul|anim[ée]r?\b|bouge|marche(r|nt)?\b|ferme de th|group\(/i,
   'LEARN I/O': /learn|usine|convoyeur|capteur|automate|v[ée]rin|citerne|units\("m"\)/i,
 };
-export function guidePour(guide, sujet) {
+export function guidePour(guide, sujet, modele = '') {
   const pris = [];
   const texte = guide.split('\n').filter((l) => {
     const k = Object.keys(SUJETS).find((x) => l.startsWith(x + ':')); if (!k) return true;
     const oui = SUJETS[k].test(sujet) || (k === 'FIGURINE' && SUJETS.MOBILE.test(sujet)); if (oui) pris.push(k); return oui;
   }).join('\n');
-  return [texte, pris];
+  if (!modele || !pris.includes('FIGURINE')) return [texte, pris];
+  return [texte + '\nSTYLE LOW-POLY OBLIGATOIRE: imite la richesse du MODELE ci-dessous (25 pieces ou plus). Corps et barbe en loft, pas en box. Bras en tube plies, decolles du corps. Tete grosse (1/4 de la hauteur), corps trapu. Tout objet tenu passe dans la main. Accessoires: ceinture, boucle, sac, outil. cyl segs=7, spheres = icosphere(r,subdiv=1). Invente un AUTRE personnage, ne recopie pas le modele.\nMODELE (nain):\n' + modele.trim(), [...pris, 'MODELE']];
+}
+
+// Style low-poly : grandes facettes partout. Agit sur chaque forme, même imbriquée (add, cut…).
+export function lowpoly(t) {
+  const COUPES = { cyl: 7, cone: 6, pipe: 8, torus: 8, sphere: 6, revolve: 8, tube: 6, bezier: 3 };
+  const re = /\b(cyl|cone|pipe|torus|sphere|icosphere|revolve|tube|bezier|bevel)\s*\(/g, trouves = [];
+  parcourir(t, 0, (c, i) => { if (!/[\w.]/.test(t[i - 1] || ' ')) { re.lastIndex = i; const m = re.exec(t); if (m && m.index === i) trouves.push([i, m[1], i + m[0].length]); } return false; });
+  for (const [i, op, p0] of trouves.reverse()) {
+    const f = parcourir(t, p0, (c, k, prof) => prof < 0), bords = [p0];
+    parcourir(t.slice(0, f), p0, (c, k, prof) => { if (c === ',' && prof === 0) bords.push(k + 1); return false; });
+    let args = bords.map((d, k) => t.slice(d, k + 1 < bords.length ? bords[k + 1] - 1 : f).trim());
+    if (op === 'icosphere') { if (/^[23456]$/.test(args[1] || '')) args[1] = '1'; args = args.map((x) => x.replace(/^subdiv\s*=.*/, 'subdiv=1')); t = couper(t, p0, f, args.join(',')); continue; }
+    args = args.filter((x) => !/^(segs|rings)\s*=/.test(x));
+    if (op === 'sphere' && args.length && !/=/.test(args[0])) { t = couper(t, i, f, `icosphere(${[args[0], 'subdiv=1', ...args.slice(1).filter((x) => /=/.test(x))].join(',')}`); continue; }
+    if (op === 'bevel') { t = couper(t, p0, f, args.slice(0, 2).join(',')); continue; }
+    if (op === 'cyl' && args.length > 2 && !/=/.test(args[2])) args.splice(2, 1);
+    t = couper(t, p0, f, [...args, `segs=${COUPES[op]}`].join(','));
+  }
+  for (const n of new Set(noms(t))) for (const op of ['subsurf', 'smooth']) if (argument(source(t, n), op, 0) || new RegExp(`\\|\\s*${op}\\(`).test(source(t, n))) t = regler(t, n, op, '');
+  t = t.replace(/^[ \t]*smooth\([^\n]*\)[ \t]*\n/gm, '');
+  if (/^[ \t]*flat\(\)/m.test(t)) return t;
+  const u = lire(t).find((x) => /^units\s*\(/.test(t.slice(x.de, x.a)));
+  return u ? couper(t, u.a, u.a, '\nflat()') : 'flat()\n' + t;
 }
 
 // Simplifie un tracé au doigt (Douglas-Peucker)

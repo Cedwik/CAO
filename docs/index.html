@@ -89,6 +89,7 @@
       <input id="couleur" type="color" aria-label="Couleur de la pièce">
       <div class="rang fin"><button id="dupliquer">Dupliquer</button><button id="supprimer" class="danger">Supprimer</button></div>
     </div>
+    <button id="lowpoly" class="large">Passer tout en low-poly</button>
     <details id="tout"><summary>Agrandir ou tourner l'ensemble</summary>
       <div class="rang"><label class="ligne">Taille en % <input id="toutTaille" type="number" inputmode="decimal" min="1" step="any" value="150"></label><button id="agrandir">Agrandir ou réduire</button></div>
       <div class="rang"><label class="ligne">Angle <input id="toutAngle" type="number" inputmode="decimal" step="any" value="90"></label><button id="tournerTout">Tourner sur le tapis</button></div>
@@ -105,6 +106,7 @@
     <h2><label for="demande">1. Votre demande</label></h2>
     <textarea id="demande" rows="3" maxlength="4000" placeholder="Ajoute un casque au robot"></textarea>
     <label class="ligne case"><input type="checkbox" id="nouvelle" checked> Nouvelle conversation : joindre le guide et la pièce</label>
+    <label class="ligne case"><input type="checkbox" id="style"> Personnages low-poly, avec le nain comme modèle</label>
     <button id="copier" class="large fort">Copier pour l'IA</button>
     <p class="aide" id="poids"></p>
     <h2><label for="reponse">2. Sa réponse</label></h2>

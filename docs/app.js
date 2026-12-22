@@ -49,7 +49,7 @@ async function prendre(t, r, recadrer) {
   texte = t; if ($('texte').value !== t && document.activeElement !== $('texte')) $('texte').value = t; // ne pas écraser une frappe en cours
   stock.ecrire('courant', t);
   if (r) { resultat = r; erreur = ''; await vue.montrer(r, recadrer); reglerPas(); direEtat(); }
-  montrerPiece(); poids(); boutons(); $('tout').hidden = !Object.keys(resultat.pieces).length;
+  montrerPiece(); poids(); boutons(); $('tout').hidden = $('lowpoly').hidden = !Object.keys(resultat.pieces).length;
 }
 const noter = () => { if (avant[avant.length - 1] !== texte) avant.push(texte); if (avant.length > 200) avant.shift(); suite = []; };
 const boutons = () => { $('annuler').disabled = !avant.length; $('retablir').disabled = !suite.length; };
@@ -227,6 +227,7 @@ $('repeter').onclick = () => {
 const tout = (k, deg) => { const n = c(); agir((t) => T.ensemble(t, Object.keys(resultat.pieces), k, deg), { recadrer: true, choisir: n }); };
 $('agrandir').onclick = () => { const v = $('toutTaille').valueAsNumber; if (!(v >= 1 && v <= 10000)) { direErreur('La taille doit être entre 1 et 10 000 %.'); return; } if (v !== 100) tout(v / 100, 0); };
 $('tournerTout').onclick = () => { const v = $('toutAngle').valueAsNumber; if (Number.isFinite(v) && v % 360) tout(0, v % 360); };
+$('lowpoly').onclick = () => agir(T.lowpoly);
 $('dupliquer').onclick = () => { const n = c(), p = resultat.pieces[n], copie = T.nomLibre(texte, n), dx = Math.ceil((p.max[0] - p.min[0]) * 1.2 / pas()) * pas(); agir((t) => T.dupliquer(t, n, [dx, 0, 0])[0], { choisir: copie }); };
 $('supprimer').onclick = () => { const n = c(); agir((t) => T.supprimer(t, n)); };
 
@@ -236,6 +237,11 @@ const reprendreFrappe = () => { if (attente) { clearTimeout(attente); attente = 
 $('texte').oninput = () => { clearTimeout(attente); attente = setTimeout(reprendreFrappe, 450); };
 
 // --- IA ---
+let modeleNain = '';
+fetch('exemples/nain.txt').then((r) => (r.ok ? r.text() : '')).then((g) => { modeleNain = g; poids(); }).catch(() => {});
+$('style').checked = stock.lire('style', true) !== false;
+$('style').onchange = () => { stock.ecrire('style', $('style').checked); poids(); };
+const faireGuide = () => T.guidePour(guide, demande() + '\n' + texte, $('style').checked ? modeleNain : '');
 let guide = '', connu = null; // connu : le texte que l'IA de la conversation en cours a déjà lu
 fetch('ia.txt').then((r) => (r.ok ? r.text() : '')).then((g) => { guide = g.trim(); poids(); }).catch(() => {});
 const demande = () => $('demande').value.trim() || (erreur ? 'corrige' : 'propose une piece');
@@ -243,7 +249,7 @@ const signaler = () => (erreur ? ['ERREUR A CORRIGER: ' + erreur.replace(/; acce
 function messageIA() {
   const l = []; let joint = [];
   const neuve = $('nouvelle').checked || connu === null;
-  if (neuve && guide) { const [g, pris] = T.guidePour(guide, demande() + '\n' + texte); l.push(g); joint = pris; }
+  if (neuve && guide) { const [g, pris] = faireGuide(); l.push(g); joint = pris; }
   const change = neuve ? '' : T.differences(connu, texte);
   if (texte.trim() && (neuve || change.length > texte.length)) l.push('PIECE ACTUELLE:\n' + texte.trim());
   else if (change) l.push("J'AI CHANGE:\n" + change);
@@ -252,7 +258,7 @@ function messageIA() {
 }
 const poids = () => {
   const [m, neuve, joint] = messageIA(), n = Math.max(10, Math.round(m.length / 25) * 10).toLocaleString('fr-BE');
-  $('poids').textContent = `Message d'environ ${n} tokens` + (neuve ? `, guide compris${joint.length ? ' avec : ' + joint.map((x) => ({ FIGURINE: 'figurines', MOBILE: 'parties mobiles' }[x] || 'Learn I/O')).join(', ') : ''}.` : ", à coller dans la même conversation.");
+  $('poids').textContent = `Message d'environ ${n} tokens` + (neuve ? `, guide compris${joint.length ? ' avec : ' + joint.map((x) => ({ FIGURINE: 'figurines', MOBILE: 'parties mobiles', MODELE: 'le nain comme modèle' }[x] || 'Learn I/O')).join(', ') : ''}.` : ", à coller dans la même conversation.");
 };
 $('demande').oninput = $('nouvelle').onchange = poids;
 $('copier').onclick = async () => {
@@ -299,7 +305,7 @@ $('demander').onclick = async () => {
   try {
     const r = await dessiner({
       serveur, jeton, modele: $('modele').value, reflexion: $('reflexion').value, signal: arret.signal,
-      guide: T.guidePour(guide, demande() + '\n' + texte)[0],
+      guide: faireGuide()[0],
       message: [...(texte.trim() ? ['PIECE ACTUELLE:\n' + texte.trim()] : []), ...signaler(), 'DEMANDE: ' + demande()].join('\n\n'),
       avance: (n, recu, pense) => direLocal(`${n > 1 ? `Correction, essai ${n} sur 3 : ` : ''}${pense ? "l'IA réfléchit" : "l'IA écrit"}, ${recu} tokens, ${Math.round((Date.now() - debut) / 1000)} s`),
       essayer: async (reponse) => {
@@ -319,7 +325,7 @@ $('demander').onclick = async () => {
 // --- Fichiers ---
 $('neufMm').onclick = () => { vue.choisir(null); poserTexte('', true); };
 $('neufM').onclick = () => { vue.choisir(null); poserTexte('units("m")\n', true); };
-for (const [f, titre] of [['fermier', 'Fermier, 2,40 m'], ['fermiere', 'Fermière, 2,40 m'], ['nain', 'Nain aventurier low-poly, 61 mm'], ['figurine', 'Petit robot, 61 mm'], ['plaque', 'Plaque percée, 80 × 40 mm'], ['operateur', 'Opérateur Learn I/O, 1,75 m'], ['capteur', 'Cellule sur pied Learn I/O']]) {
+for (const [f, titre] of [['fermier-fourche', 'Fermier low-poly à la fourche, 65 mm'], ['fermier', 'Fermier, 2,40 m'], ['fermiere', 'Fermière, 2,40 m'], ['nain', 'Nain aventurier low-poly, 61 mm'], ['figurine', 'Petit robot, 61 mm'], ['plaque', 'Plaque percée, 80 × 40 mm'], ['operateur', 'Opérateur Learn I/O, 1,75 m'], ['capteur', 'Cellule sur pied Learn I/O']]) {
   const b = faire('button', {}, titre);
   b.onclick = async () => { try { const r = await fetch(`exemples/${f}.txt`); if (!r.ok) throw 0; vue.choisir(null); poserTexte(await r.text(), true); } catch { direErreur("L'exemple n'a pas pu être chargé."); } };
   $('exemples').append(faire('li', {}, b));

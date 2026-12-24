@@ -102,6 +102,7 @@
         <p class="aide" id="repAide" hidden>Le cercle tourne autour du centre du tapis : éloignez d'abord la pièce du centre.</p>
       </details>
       <h2>Couleur</h2>
+      <p class="aide" id="aidePeau" hidden>Peau fondue : ses couleurs et ses formes se changent dans l'onglet Texte, ou en le demandant à l'IA.</p>
       <input id="couleur" type="color" aria-label="Couleur de la pièce">
       <div class="rang fin"><button id="dupliquer">Dupliquer</button><button id="supprimer" class="danger">Supprimer</button></div>
     </div>
@@ -122,7 +123,7 @@
     <h2><label for="demande">1. Votre demande</label></h2>
     <textarea id="demande" rows="3" maxlength="4000" placeholder="Ajoute un casque au robot"></textarea>
     <label class="ligne case"><input type="checkbox" id="nouvelle" checked> Nouvelle conversation : joindre le guide et la pièce</label>
-    <label class="ligne case"><input type="checkbox" id="style"> Personnages très détaillés, avec le fermier comme modèle</label>
+    <label class="ligne">Style des personnages <select id="style"><option value="peau">Réaliste, tout fondu</option><option value="lowpoly">Low-poly très détaillé</option><option value="simple">Simple</option></select></label>
     <label class="ligne case"><input type="checkbox" id="vider"> Nouveau personnage : repartir d'un tapis vide</label>
     <button id="copier" class="large fort">Copier pour l'IA</button>
     <p class="aide" id="poids"></p>

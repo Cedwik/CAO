@@ -2,6 +2,7 @@
 // Dans le texte : pièce | pull([(x,y,z),…],(dx,dy,dz)) ou pull(top,(dx,dy,dz)). Le moteur ne connaît pas « pull » :
 // on fabrique la forme avant cette opération, on déplace ses points ici, puis on lui rend le maillage avec load().
 import { lire, morceaux } from './texte.js';
+import { lirePeau, OPS_PEAU } from './peau.js';
 
 export const COTES_PULL = { left: [0, -1], right: [0, 1], front: [1, -1], back: [1, 1], bottom: [2, -1], top: [2, 1] };
 const sous = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], sca = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -75,8 +76,23 @@ export function lirePull(m) {
 
 // Remplace chaque « … | pull(…) » par un maillage prêt : rend le texte pour le moteur et les fichiers à lui joindre
 const RESTE = /^(units|unit|flat|smooth|def)\b/, GARDE = new Set(['color', 'mat', 'material', 'smooth', 'flat']);
+const METRES = { mm: 0.001, cm: 0.01, m: 1, in: 0.0254 };
+// Remplace chaque « nom = skin(…) | limb(…) … » par la peau calculée en Rust ; les autres opérations restent au moteur
+function resoudrePeaux(moteur, code, fichiers, palettes) {
+  const m = METRES[(/^\s*units?\(\s*["']?(\w+)/m.exec(code) || [, 'mm'])[1]] || 0.001;
+  for (const s of lire(code).filter((x) => x.nom).reverse()) {
+    const src = code.slice(s.de, s.a), ms = morceaux(src); if (ms[0].op !== 'skin') continue;
+    ms.forEach((x, i) => { x.rang = i; }); const prises = ms.filter((x, i) => !i || OPS_PEAU.has(x.op)), ligne = (p) => code.slice(0, s.de + p).split('\n').length;
+    if (ms.some((x) => x.op === 'pull')) throw new Error(`line ${ligne(0)}: | pull(): not on skin`);
+    let lu, glb; try { lu = lirePeau(prises); if (!moteur.peau) throw new Error('skin(): unavailable'); glb = moteur.peau(lu.nombres, m); } catch (e) { throw new Error(`line ${ligne(e.morceau ? e.morceau.de : ms[0].de)}: ${e.message}`); }
+    const nom = `skin_${fichiers.length}.glb`; fichiers.push([nom, glb]); palettes[s.nom] = lu.palette;
+    const vide = '\n'.repeat(src.split('\n').length - 1), reste = ms.filter((x) => !prises.includes(x)).map((x) => ' | ' + src.slice(x.de, x.a).replace(/\s*\n\s*/g, ' ')).join('');
+    code = code.slice(0, s.de) + `${s.nom} = load("${nom}")${reste}${vide}` + code.slice(s.a);
+  }
+  return code;
+}
 export function resoudre(moteur, code) {
-  const fichiers = [];
+  const fichiers = [], palettes = {}; if (/\bskin\s*\(/.test(code)) code = resoudrePeaux(moteur, code, fichiers, palettes);
   for (let tour = 0; tour < 500 && /\|\s*pull\s*\(/.test(code); tour++) {
     const ins = lire(code), s = ins.find((x) => x.nom && morceaux(code.slice(x.de, x.a)).some((m, i) => i && m.op === 'pull')); if (!s) break;
     const src = code.slice(s.de, s.a), ms = morceaux(src), k = ms.findIndex((m, i) => i && m.op === 'pull');
@@ -94,7 +110,7 @@ export function resoudre(moteur, code) {
     const couleurs = ms.slice(1, k).filter((x) => GARDE.has(x.op)).map((x) => ' | ' + src.slice(x.de, x.a)).join('');
     code = code.slice(0, s.de) + `${s.nom} = load("${nom}")${vide(src.slice(0, ms[fin].a))}${couleurs}` + code.slice(s.de + ms[fin].a);
   }
-  return [code, fichiers];
+  return [code, fichiers, palettes];
 }
 
 // Pour l'écran : sommets, arêtes visibles et grandes faces (les facettes d'un même plan sont réunies)

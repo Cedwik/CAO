@@ -4,7 +4,9 @@ import fs from 'node:fs';
 import * as T from '../docs/texte.js';
 import { loadSculta } from '../docs/vendor/sculta/edge.js';
 import { fabriquer, exporter, points, detachees } from '../docs/fabrique.js';
+import { chargerPeau } from '../docs/peau.js';
 const moteur = await loadSculta(fs.readFileSync(new URL('../docs/vendor/sculta/sculta.wasm', import.meta.url)));
+moteur.peau = await chargerPeau(fs.readFileSync(new URL('../docs/peau.wasm', import.meta.url)));
 const f = (t) => fabriquer(moteur, t);
 let n = 0;
 const essai = (nom, fn) => { try { fn(); n++; } catch (e) { console.error('ÉCHEC', nom, '\n', e); process.exitCode = 1; } };
@@ -183,5 +185,28 @@ essai('pièces détachées', () => {
 essai('nouveau dessin reconnu', () => {
   const g = Array.from({ length: 25 }, (_, i) => `p${i} = box(1,1,1)`).join('\n');
   assert.ok(T.dessinEntier('a = box(1,1,1)', g)); assert.ok(!T.dessinEntier('', g)); assert.ok(!T.dessinEntier('a = box(1,1,1)', 'b = box(1,1,1)')); assert.ok(!T.dessinEntier(g, g));
+});
+const P = 'a = skin(detail=40,fur=.4)\n | limb([(0,0,10,8),(0,20,12,9)],(.6,.3,.1))\n | limb([(6,-2,8,3),(7,-4,2,2.5)],(.9,.8,.7),sym)\n | carve((0,-7,14),2,(0,0,0))';
+essai('peau fondue', () => {
+  const p = f(P).pieces.a; assert.ok(p.min[0] < -7 && p.max[0] > 7 && p.max[1] > 27, JSON.stringify(p)); assert.ok(!f(P).resume.includes('OUVERT'));
+  pres(f('a = skin(detail=60) | limb([(0,0,0,5)],(1,0,0)) | move(10,0,0)').pieces.a.max.map((x) => Math.round(x)), [15, 5, 5]);
+  assert.ok(f('units("m")\na = skin() | ball((0,0,1),(.5,.5,1),(1,0,0))').pieces.a.max[2] > 1.9);
+  assert.ok(f(P + '\nb = a | cut(box(90,90,20,at=(0,0,0)))').pieces.b.min[2] > 9);
+});
+essai('peau : erreurs claires, le reste s\'affiche', () => {
+  const t = P + '\n | limb([(0,0,0)],(1,0,0))\n | limb([(0,0,12,3)],(1,2,0))\nb = box(1,1,1)';
+  let e; try { f(t); } catch (x) { e = x.message; } assert.match(e, /^line 5: \| limb\(\): expected .* #4$/); assert.match(T.traduire(e), /« limb » s'écrit/);
+  const [u, n, tout] = T.ecarter(t, 5, e); assert.equal(n, 'a'); assert.equal(tout, false); assert.throws(() => f(u), /^Error: line 6/);
+  for (const m of ['a = skin()', 'a = skin(detail=1e999) | limb([(0,0,0,1)])', 'a = skin() | limb([(0,0,0,alert(1))])', 'a = skin() | limb([(0,0,0,1)]) | pull(top,(0,0,1))']) assert.throws(() => f(m), /^Error: line 1/, m);
+  assert.throws(() => points(moteur, P, 'a'), /not on skin/);
+});
+essai('modèles fondus', () => {
+  const lis = (x) => fs.readFileSync(new URL('../docs/' + x, import.meta.url), 'utf8'), m = { renard: lis('exemples/renard.txt'), pecheur: lis('exemples/pecheur.txt') };
+  const [g, p] = T.guidePour(lis('ia.txt'), 'un chat', m); assert.ok(p.includes('PEAU') && g.includes('MODELE ANIMAL') && !g.includes('75 a 95')); assert.ok(!T.guidePour(lis('ia.txt'), 'une brouette', m)[0].includes('skin('));
+  for (const k in m) { assert.ok(!f(m[k]).resume.includes('OUVERT')); assert.deepEqual(detachees(moteur, m[k]), [], k); }
+});
+essai('3MF en couleurs', () => {
+  const t = new TextDecoder().decode(exporter(moteur, P + '\nb = box(3,3,3,at=(0,0,30)) | color(1,0,0)', '3mf')); assert.match(t, /^PK/); assert.match(t, /displaycolor="#FF0000FF"/); assert.match(t, /displaycolor="#994D1AFF"/); assert.match(t, /<triangle [^>]*pid="1" p1="1"/);
+  const j = new TextDecoder().decode(exporter(moteur, P, 'js')); assert.ok(j.includes('[0.6,0.3,0.1]'));
 });
 console.log(`${n} essais réussis`);

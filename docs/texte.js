@@ -393,17 +393,30 @@ export function differences(avant, apres_) {
 
 // Le guide à la carte : la base toujours, les autres parties seulement si le sujet s'y prête
 const SUJETS = {
+  PEAU: /skin\(/,
   FIGURINE: /figurin|personnag|bonhomme|perso\b|nain|elfe|héros|heros|fermi|robot|monstre|dragon|statu|t[êe]te|visage|casque|chapeau|barbe|chien|chat|cheval|chevalier|sorci|pirate|\broi\b|reine|prince|mage|magicien|soldat|guerri|viking|gobelin|\borc|ogre|\bf[ée]e\b|ninja|samoura|astronaut|zombie|squelette|vampire|clown|pompier|polici|docteur|m[ée]decin|enfant|fille|gar[çc]on|homme|femme|p[èe]re no[ëe]l|lutin|\bours|lapin|renard|\bloup|\blion\b|dinosaur|licorne|archer|aventuri|barbare|paysan|ouvrier|marchand|vache|animal|animaux|oiseau|poule|low.?poly|poly\b|flat\(\)/i,
   MOBILE: /mobile|articul|anim[ée]r?\b|bouge|marche(r|nt)?\b|ferme de th|group\(/i,
   'LEARN I/O': /learn|usine|convoyeur|capteur|automate|v[ée]rin|citerne|units\("m"\)/i,
 };
+// modele : texte du fermier (style low-poly), ou { renard, pecheur } (style fondu)
 export function guidePour(guide, sujet, modele = '') {
+  const peau = modele && typeof modele === 'object';
   const pris = [];
   const texte = guide.split('\n').filter((l) => {
     const k = Object.keys(SUJETS).find((x) => l.startsWith(x + ':')); if (!k) return true;
-    const oui = SUJETS[k].test(sujet) || (k === 'FIGURINE' && SUJETS.MOBILE.test(sujet)); if (oui) pris.push(k); return oui;
+    const oui = SUJETS[k].test(sujet) || (k === 'FIGURINE' && SUJETS.MOBILE.test(sujet)) || (k === 'PEAU' && peau && SUJETS.FIGURINE.test(sujet)); if (oui) pris.push(k); return oui;
   }).join('\n');
+  if (peau && !pris.includes('PEAU')) return [texte, pris];
   if (!modele || !pris.includes('FIGURINE')) return [texte, pris];
+  if (peau) return [texte + `
+STYLE OBLIGATOIRE: realiste, volumes fondus avec skin(). Une skin par matiere: corps ou pelage, tete, barbe ou cheveux, chaque vetement, chaque chaussure. Vise 25 a 45 ops en tout, reponse complete en UNE fois.
+Methode: 1 grandes masses (bassin, ventre, epaules, cou) 2 membres, articulations un peu plus grosses 3 tete dans son bone: crane, joues, museau ou nez, menton, arcades 4 carve pour orbites, bouche, creux des oreilles 5 paint pour ventre, gorge, bout des pattes, taches 6 yeux, pupilles, reflets, truffe en pieces a part, avec les MEMES rot et move que le bone de la tete 7 socle.
+Regles: avant = -y, donc museau, nez et yeux ont le y le plus petit de la tete. Rayon de chaque point = demi-epaisseur reelle du membre. Points proches de moins d'un rayon pour bien fondre. Yeux petits, enfonces dans l'orbite. Mains fermees autour de l'objet tenu. detail 64 a 90 pour le corps, 40 pour le petit. Couleurs naturelles, 5 ou plus. Ne mets que des nombres, jamais de calcul.
+Reprends la methode des deux modeles, mais invente un AUTRE sujet, avec ses vraies proportions.
+MODELE ANIMAL:
+${(modele.renard || '').trim()}
+MODELE PERSONNAGE:
+${(modele.pecheur || '').trim()}`, pris];
   return [texte + `
 STYLE OBLIGATOIRE: low-poly TRES DETAILLE, meme richesse que le MODELE ci-dessous. Ecris 75 a 95 pieces en UNE reponse, sans t'arreter avant la fin, zone par zone, chaque zone precedee d'un commentaire:
 # DECOR (12+): socle, terre ou dalles, herbe, cailloux, fleurs, 2 objets et 1 petit animal ou accessoire du metier
@@ -427,6 +440,7 @@ export function ecarter(t, ligne, message) {
   const src = t.slice(s.de, s.a), vide = (x) => '\n'.repeat(x.split('\n').length - 1), op = (/\| ?(\w+)\(\)/.exec(message) || [])[1];
   if (s.nom && op) {
     let k = morceaux(src).map((m, i) => [m, i]).filter(([m, i]) => i && m.op === op);
+    const rang = (/ #(\d+)$/.exec(message) || [])[1]; if (rang) k = k.filter(([, i]) => i === +rang); // opération de skin : son rang est connu
     if (/missing operand/.test(message)) k = k.filter(([m]) => m.args.every((x) => /^at\s*=/.test(x.txt)));
     if (k.length === 1) { const [m, i] = k[0], de = morceaux(src)[i - 1].a; return [couper(t, s.de + de, s.de + m.a, vide(src.slice(de, m.a))), s.nom, false]; }
   }
@@ -449,6 +463,11 @@ export function traduire(message) {
   if ((r = x(/unexpected character '(.)'/))) return /[^\x00-\x7f]/.test(r[1]) ? `le caractère « ${r[1]} » est interdit : pas d'accent dans les noms` : `le caractère « ${r[1]} » n'a rien à faire là`;
   if ((r = x(/^expected (.+), got (.+)$/))) return `parenthèse, virgule ou crochet mal placé, près de ${r[2].replace(/end of (input|line|file)/, 'la fin')}`;
   if ((r = x(/missing (\w+)/))) return `il manque une valeur à « ${op || r[1]} »`;
+  if (/pull\(\): not on skin/.test(m)) return 'une peau se retouche par ses membres (limb, ball), pas point par point';
+  if (/^skin\(\): too detailed/.test(m)) return 'cette peau est trop détaillée : baissez « detail »';
+  if (/^skin\(\): (nothing|too many|expected numbers|unavailable)/.test(m)) return 'il faut à « skin » au moins un « limb » ou un « ball », et 600 formes au plus';
+  if ((r = x(/^(?:\| )?(skin|bone|limb|ball|carve|paint)\(\): expected (.+?)(?: #\d+)?$/))) return `« ${r[1]} » s'écrit ${r[2]}, avec des nombres seulement`;
+  if (/unknown pipeline op '(limb|ball|carve|paint|bone)'/.test(m)) return 'limb, ball, carve, paint et bone vont seulement après « skin() »';
   if (/^\| pull\(\): expected/.test(m)) return '« pull » s\'écrit pull([(x,y,z)],(dx,dy,dz)) ou pull(top,(dx,dy,dz))';
   if (/unknown pipeline op 'pull'/.test(m)) return '« pull » doit suivre directement la pièce, pas une forme entre parenthèses';
   if (/self-intersecting/.test(m)) return 'des faces se croisent : ce changement est trop grand pour cette forme';

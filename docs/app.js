@@ -175,7 +175,7 @@ let places = null;
 async function chargerPoints() {
   const n = vue.choisi(), p = places || vue.etatPoints()?.choix.map((i) => vue.etatPoints().topo.v[i]); places = null;
   if (!surPoints() || !n) return;
-  try { const t = await lancer(sain, 'points', n); if (vue.choisi() === n && surPoints()) vue.montrerTopo(t, p); } catch (e) { direErreur(e.message); }
+  try { const t = await lancer(sain, 'points', n); if (vue.choisi() === n && surPoints()) vue.montrerTopo(t, p); } catch (e) { direErreur(T.traduire(e.message) + '.'); }
 }
 function tirer(n, topo, choix, d) {
   if (choix.length > 300) { direErreur('Trop de points à la fois : 300 au maximum.'); vue.montrerTopo(topo, choix.map((i) => topo.v[i])); return; }
@@ -234,6 +234,7 @@ function montrerPiece() {
   $('pos').replaceChildren(...actuel.map((a, k) => champ('XYZ'[k], a, (v) => { const d = [0, 0, 0]; d[k] = v - a; agir((t) => T.deplacer(t, c, d), { choisir: c }); })));
   $('bords').replaceChildren(...[['Verticaux', 'vertical'], ['Dessus', 'top_rim'], ['Tous', 'all']].map(([s, k]) => champ(s, T.rayonArrondi(src, k), (v) => agir((t) => T.arrondir(t, c, k, Math.max(0, v)), { choisir: c }), { min: 0 })));
   $('couleur').value = couleurDe(src);
+  { const p = /=\s*skin\s*\(/.test(src); $('couleur').hidden = p; $('aidePeau').hidden = !p; }
   if (coupePour !== c + $('coupeAxe').value) { coupePour = c + $('coupeAxe').value; const k = +$('coupeAxe').value; $('coupeCote').value = +((p.min[k] + p.max[k]) / 2).toFixed(3); }
   $('adoucir').value = /[123]/.exec(T.argument(src, 'subsurf', 0))?.[0] ?? 0; $('remplir').hidden = !T.argument(src, 'shell', 0);
   pasRepetition();
@@ -284,11 +285,11 @@ const reprendreFrappe = () => { if (attente) { clearTimeout(attente); attente = 
 $('texte').oninput = () => { clearTimeout(attente); attente = setTimeout(reprendreFrappe, 450); };
 
 // --- IA ---
-let modelePerso = '';
-fetch('exemples/fermier-fourche.txt').then((r) => (r.ok ? r.text() : '')).then((g) => { modelePerso = g; poids(); }).catch(() => {});
-$('style').checked = stock.lire('style', true) !== false;
-$('style').onchange = () => { stock.ecrire('style', $('style').checked); poids(); };
-const faireGuide = () => T.guidePour(guide, demande() + ($('vider').checked ? '' : '\n' + texte), $('style').checked ? modelePerso : '');
+const modelesPerso = {};
+for (const f of ['fermier-fourche', 'renard', 'pecheur']) fetch(`exemples/${f}.txt`).then((r) => (r.ok ? r.text() : '')).then((g) => { modelesPerso[f] = g; poids(); }).catch(() => {});
+{ const s = stock.lire('style2', 'peau'); $('style').value = ['peau', 'lowpoly', 'simple'].includes(s) ? s : 'peau'; }
+$('style').onchange = () => { stock.ecrire('style2', $('style').value); poids(); };
+const faireGuide = () => T.guidePour(guide, demande() + ($('vider').checked ? '' : '\n' + texte), { peau: { renard: modelesPerso.renard, pecheur: modelesPerso.pecheur }, lowpoly: modelesPerso['fermier-fourche'] }[$('style').value]);
 let guide = '', connu = null; // connu : le texte que l'IA de la conversation en cours a déjà lu
 fetch('ia.txt').then((r) => (r.ok ? r.text() : '')).then((g) => { guide = g.trim(); poids(); }).catch(() => {});
 const demande = () => $('demande').value.trim() || (erreur && !$('vider').checked ? 'corrige' : 'propose une piece');
@@ -306,7 +307,7 @@ function messageIA() {
 }
 const poids = () => {
   const [m, neuve, joint] = messageIA(), n = Math.max(10, Math.round(m.length / 25) * 10).toLocaleString('fr-BE');
-  $('poids').textContent = `Message d'environ ${n} tokens` + (neuve ? `, guide compris${joint.length ? ' avec : ' + joint.map((x) => ({ FIGURINE: 'figurines', MOBILE: 'parties mobiles', MODELE: 'le fermier comme modèle' }[x] || 'Learn I/O')).join(', ') : ''}.` : ", à coller dans la même conversation.");
+  $('poids').textContent = `Message d'environ ${n} tokens` + (neuve ? `, guide compris${joint.length ? ' avec : ' + joint.map((x) => ({ FIGURINE: 'figurines', MOBILE: 'parties mobiles', MODELE: 'le fermier comme modèle', PEAU: 'la peau et ses modèles' }[x] || 'Learn I/O')).join(', ') : ''}.` : ", à coller dans la même conversation.");
 };
 $('demande').oninput = $('nouvelle').onchange = poids;
 $('vider').onchange = () => { if ($('vider').checked) $('nouvelle').checked = true; poids(); };
@@ -397,7 +398,7 @@ $('demander').onclick = async () => {
 // --- Fichiers ---
 $('neufMm').onclick = () => { vue.choisir(null); poserTexte('', true); };
 $('neufM').onclick = () => { vue.choisir(null); poserTexte('units("m")\n', true); };
-for (const [f, titre] of [['fermier-fourche', 'Fermier low-poly à la fourche, 81 mm'], ['fermier', 'Fermier, 2,40 m'], ['fermiere', 'Fermière, 2,40 m'], ['nain', 'Nain aventurier low-poly, 61 mm'], ['figurine', 'Petit robot, 61 mm'], ['plaque', 'Plaque percée, 80 × 40 mm'], ['operateur', 'Opérateur Learn I/O, 1,75 m'], ['capteur', 'Cellule sur pied Learn I/O']]) {
+for (const [f, titre] of [['renard', 'Renard assis, peau fondue, 59 mm'], ['pecheur', 'Pêcheur barbu, peau fondue, 96 mm'], ['fermier-fourche', 'Fermier low-poly à la fourche, 81 mm'], ['fermier', 'Fermier, 2,40 m'], ['fermiere', 'Fermière, 2,40 m'], ['nain', 'Nain aventurier low-poly, 61 mm'], ['figurine', 'Petit robot, 61 mm'], ['plaque', 'Plaque percée, 80 × 40 mm'], ['operateur', 'Opérateur Learn I/O, 1,75 m'], ['capteur', 'Cellule sur pied Learn I/O']]) {
   const b = faire('button', {}, titre);
   b.onclick = async () => { try { const r = await fetch(`exemples/${f}.txt`); if (!r.ok) throw 0; vue.choisir(null); poserTexte(await r.text(), true); } catch { direErreur("L'exemple n'a pas pu être chargé."); } };
   $('exemples').append(faire('li', {}, b));
